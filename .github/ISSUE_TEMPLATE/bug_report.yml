@@ -1,0 +1,36 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please check [Troubleshooting](https://github.com/InfamousKun/wired-display/blob/main/docs/troubleshooting.md) first.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected and the exact message shown.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen
+    validations: { required: true }
+  - type: input
+    id: ipad
+    attributes:
+      label: iPad and iPadOS version
+      placeholder: iPad Pro 11-inch (2018), iPadOS 26.6.2
+    validations: { required: true }
+  - type: input
+    id: pc
+    attributes:
+      label: Windows version and graphics card
+      placeholder: Windows 11, RTX 4070 laptop
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Click Show log in the PC window and paste it here. Remove anything private.
+      render: text
