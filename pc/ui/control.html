@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wired Display</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0ee;--panel:#fff;--ink:#17211c;--soft:#5a6a62;--line:#c9d1cc;--on:#0b7a4b;--bad:#b3372a}
+@media(prefers-color-scheme:dark){:root{--bg:#121815;--panel:#1b2420;--ink:#e8efeb;--soft:#9bada4;--line:#36443d;--on:#46cf8f;--bad:#ff8f7f}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column;padding:28px 24px 20px}
+.rig{display:flex;align-items:center;height:112px}
+.pc,.pad{flex:none;border:2px solid var(--ink);border-radius:6px;display:grid;place-items:center;font-size:12px;font-weight:600;background:var(--panel)}
+.pc{width:128px;height:78px}
+.pad{width:104px;height:78px;border-radius:12px;border-width:4px;transition:background .3s,color .3s}
+.cable{flex:1;min-width:24px;height:4px;background:repeating-linear-gradient(90deg,var(--line) 0 8px,transparent 8px 14px)}
+[data-link=on] .cable{background:var(--on)}
+[data-link=on] .pad{border-color:var(--on)}
+[data-phase=live] .pad{background:var(--on);color:var(--bg)}
+h1{font:600 26px/1.2 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:16px 0 6px;text-wrap:balance}
+[data-phase=error] h1{color:var(--bad)}
+#help{margin:0;color:var(--soft);min-height:3em;overflow-wrap:anywhere}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:9px 16px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+#install{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;margin-top:16px;align-self:flex-start}
+dl{margin:22px 0 0;border-top:1px solid var(--line)}
+dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)}
+dt{color:var(--soft)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;user-select:text}
+footer{margin-top:auto;padding-top:24px;display:flex;gap:10px;flex-wrap:wrap}
+#quit{margin-left:auto}
+[hidden]{display:none!important}
+</style>
+<body data-phase="waiting">
+<div class="rig" aria-hidden="true"><div class="pc">PC</div><div class="cable"></div><div class="pad">iPad</div></div>
+<main aria-live="polite"><h1 id="msg">Starting</h1><p id="help"></p></main>
+<button id="install" hidden>Set up this PC</button>
+<dl id="facts"></dl>
+<footer><button id="log">Show log</button><button id="remove" hidden>Remove monitor driver</button><button id="quit">Quit</button></footer>
+<script>
+const $=id=>document.getElementById(id);let closed=false;
+const post=p=>fetch(p,{method:'POST'});
+$('install').onclick=()=>{$('install').disabled=true;post('/install')};
+$('log').onclick=()=>open('/log');
+$('quit').onclick=async()=>{closed=true;try{await post('/quit')}catch{}show({phase:'closed',message:'Wired Display is closed',help:'You can close this window. Open the app again to reconnect.'});window.close()};
+$('remove').onclick=async()=>{
+  if(!confirm('Remove the virtual monitor driver from this PC?'))return;
+  const r=await post('/remove');if(!r.ok)alert(await r.text())};
+function show(s){
+  document.body.dataset.phase=s.phase;
+  document.body.dataset.link=s.device||s.webUrl||s.phase==='live'?'on':'off';
+  if($('msg').textContent!==s.message)$('msg').textContent=s.message;
+  if($('help').textContent!==(s.help||''))$('help').textContent=s.help||'';
+  const need=s.phase!=='closed'&&(!s.driver||!s.encoder);
+  $('install').hidden=!need||s.phase==='installing';
+  if(s.phase!=='installing')$('install').disabled=false;
+  $('remove').hidden=!s.driver||s.phase==='live'||s.phase==='starting';
+  const rows=s.phase==='live'
+    ?[['Resolution',s.resolution],['Refresh rate',s.hz+' Hz'],['Arriving now',Math.round(s.fps)+' frames/s, '+s.mbps.toFixed(0)+' Mb/s'],['Video',s.codec]]
+    :s.webUrl?[['Web version, open in Safari on the iPad',s.webUrl]]:[];
+  $('facts').hidden=!rows.length;
+  $('facts').replaceChildren(...rows.map(([k,v])=>{const d=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;d.append(a,b);return d}));
+}
+async function tick(){
+  if(closed)return;
+  try{const s=await(await fetch('/status')).json();if(!closed)show(s)}
+  catch{if(!closed)show({phase:'error',message:'Wired Display stopped',help:'Open the app again. If it keeps stopping, send the log file from C:\\Program Files\\Wired Display.'})}
+  setTimeout(tick,700)}
+tick();
+</script>

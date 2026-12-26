@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/icon.png">
+<title>Wired Display</title>
+<style>
+html,body{margin:0;height:100%;background:#000;color:#e8efeb;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#cover{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:32px;background:#121815;font:18px/1.5 -apple-system,system-ui,sans-serif}
+h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+p{margin:0 0 24px;color:#9bada4;max-width:34em}
+button{font:600 18px -apple-system,system-ui,sans-serif;color:#121815;background:#46cf8f;border:0;border-radius:12px;padding:14px 28px}
+[hidden]{display:none!important}
+</style>
+<video id="v" muted playsinline autoplay disableremoteplayback></video>
+<div id="cover" role="status"><h1 id="msg">Wired Display</h1><p id="help">Tap Start to use this iPad as a monitor.</p><button id="go">Start</button></div>
+<script>
+const $=id=>document.getElementById(id),video=$('v');
+const MS=window.ManagedMediaSource||window.MediaSource;
+let running=false,abort=null,retry=0,stats={frames:0};
+const say=(m,h,button)=>{$('msg').textContent=m;$('help').textContent=h||'';$('go').hidden=!button;if(button)$('go').textContent=button;$('cover').hidden=false};
+
+// Refresh rate: browsers don't report it, so time some frames.
+const measureHz=()=>new Promise(done=>{let n=0,t0;const f=t=>{if(!n++)t0=t;if(n<31)return requestAnimationFrame(f);done((t-t0)/30<11?120:60)};requestAnimationFrame(f);setTimeout(()=>done(60),2500)});
+
+const concat=(a,b)=>{const c=new Uint8Array(a.length+b.length);c.set(a);c.set(b,a.length);return c};
+const find=(b,name)=>{const k=[...name].map(c=>c.charCodeAt(0));for(let i=0;i<b.length-4;i++)if(k.every((c,j)=>b[i+j]===c))return i;return -1};
+const hex=n=>n.toString(16).padStart(2,'0');
+function codecOf(moov){
+  let i=find(moov,'avcC');
+  if(i>0)return'avc1.'+hex(moov[i+5])+hex(moov[i+6])+hex(moov[i+7]);
+  i=find(moov,'hvcC');if(i<0)throw Error('unknown video format');
+  const p=moov.subarray(i+4),compat=(p[2]<<24|p[3]<<16|p[4]<<8|p[5])>>>0;
+  let r=0;for(let k=0;k<32;k++)if(compat>>>k&1)r|=1<<31-k;
+  let s='hvc1.'+['','A','B','C'][p[1]>>6]+(p[1]&31)+'.'+(r>>>0).toString(16)+'.'+(p[1]&32?'H':'L')+p[12];
+  let c=[...p.subarray(6,12)];while(c.length&&!c[c.length-1])c.pop();
+  return s+c.map(x=>'.'+x.toString(16)).join('')}
+
+// Player shows one continuous run of video. A restart on the PC makes a new one.
+class Player{
+  constructor(init){this.q=[init];this.dead=false;
+    this.ms=new MS();this.url=URL.createObjectURL(this.ms);video.disableRemotePlayback=true;video.src=this.url;
+    this.ms.addEventListener('sourceopen',()=>{if(this.dead)return;
+      try{const t='video/mp4; codecs="'+codecOf(init)+'"';if(!MS.isTypeSupported(t))throw Error('This iPad can’t play '+t);
+        this.sb=this.ms.addSourceBuffer(t);this.sb.addEventListener('updateend',()=>this.pump());this.pump()}
+      catch(e){this.fail(e)}},{once:true})}
+  fail(e){if(!this.dead){this.dead=true;stats.error=String(e);abort&&abort.abort(e)}}
+  add(b){this.q.push(b);if(this.q.length>600)this.fail(Error('fell behind'));this.pump()}
+  pump(){
+    if(this.dead||!this.sb||this.sb.updating)return;
+    try{
+      const r=this.sb.buffered;
+      if(r.length){const end=r.end(r.length-1),lag=end-video.currentTime;
+        // Stay at the newest frame: jump when far behind, else catch up smoothly.
+        if(lag>.25||video.currentTime<r.start(r.length-1))video.currentTime=Math.max(end-.02,r.start(r.length-1));
+        else video.playbackRate=lag>.07?1.15:1;
+        if(video.paused)video.play().catch(()=>{});
+        if(video.currentTime-r.start(0)>8){this.sb.remove(0,video.currentTime-3);return}}
+      if(this.q.length){let n=0;for(const b of this.q)n+=b.length;const all=new Uint8Array(n);n=0;for(const b of this.q){all.set(b,n);n+=b.length}this.q=[];this.sb.appendBuffer(all)}
+    }catch(e){this.fail(e)}}
+  close(){this.dead=true;URL.revokeObjectURL(this.url)}}
+
+const hevcOK=()=>MS&&MS.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
+async function connect(){
+  const hz=await measureHz();
+  while(running){
+    abort=new AbortController();let player=null,got=false,timer;
+    const alive=()=>{clearTimeout(timer);timer=setTimeout(()=>abort.abort(Error('The PC went quiet')),15000)};
+    try{
+      const d=devicePixelRatio||1,q=new URLSearchParams({w:Math.round(innerWidth*d),h:Math.round(innerHeight*d),hz,hevc:hevcOK()?1:0});
+      alive();
+      const res=await fetch('/stream?'+q,{signal:abort.signal});
+      if(!res.ok){const e=Error(await res.text());e.final=res.status===409;throw e}
+      const rd=res.body.getReader();let buf=new Uint8Array(0),head=null;
+      for(;;){
+        const{done,value}=await rd.read();if(done)throw Error('The PC closed the connection');
+        alive();buf=buf.length?concat(buf,value):value;
+        let o=0;
+        while(buf.length-o>=8){
+          const n=(buf[o]<<24|buf[o+1]<<16|buf[o+2]<<8|buf[o+3])>>>0;if(n<8)throw Error('damaged video');
+          if(buf.length-o<n)break;
+          const box=buf.slice(o,o+n),kind=String.fromCharCode(...box.subarray(4,8));o+=n;
+          if(kind==='ftyp')head=box;
+          else if(kind==='moov'){player&&player.close();player=new Player(concat(head,box))}
+          else if(player){player.add(box);if(kind==='mdat'){stats.frames++;if(!got){got=true;retry=0;$('cover').hidden=true}}}
+        }
+        buf=buf.slice(o)}
+    }catch(e){
+      stats.error=String(e&&e.message||e);
+      if(e&&e.final){running=false;say('Already in use',e.message,'Try again');player&&player.close();return}
+      if(running&&!resized)say('Reconnecting','Check that the cable is in and Personal Hotspot is on. '+(await pcSays()));
+    }finally{clearTimeout(timer);abort.abort();player&&player.close()}
+    const wait=resized?0:Math.min(500*2**retry++,4000);resized=false;
+    await new Promise(r=>setTimeout(r,wait))}}
+async function pcSays(){try{const s=await(await fetch('/status',{signal:AbortSignal.timeout(1500)})).json();return s.phase==='error'?s.message+'. '+s.help:''}catch{return''}}
+
+let resized=false,rt;
+addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(running&&abort){resized=true;abort.abort()}},600)});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&running)video.play().catch(()=>{})});
+video.addEventListener('error',()=>{if(running&&abort&&!resized)abort.abort(Error('playback error'))});
+
+$('go').onclick=()=>{
+  if(!MS){say('This iPad is too old','The web version needs iPadOS 13 or later.');return}
+  if(!navigator.standalone&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});
+  video.play().catch(()=>{});say('Connecting','Your PC is adding the monitor.');running=true;retry=0;connect()};
+
+// Touch: batches go one at a time so they arrive in order. Moves that pile up merge.
+const ids=new Map();let queue=[],sending=false;
+function record(e,phase){
+  let id=ids.get(e.pointerId);
+  if(id===undefined){if(phase)return;id=0;const used=new Set(ids.values());while(used.has(id))id++;if(id>9)return;ids.set(e.pointerId,id)}
+  if(phase>1)ids.delete(e.pointerId);
+  const W=innerWidth,H=innerHeight,vw=video.videoWidth||W,vh=video.videoHeight||H,s=Math.min(W/vw,H/vh);
+  const f=v=>Math.round(Math.min(Math.max(v,0),1)*65535);
+  const b=new Uint8Array(12),v=new DataView(b.buffer);
+  b[0]=id;b[1]=phase;b[2]=e.pointerType==='pen'?1:0;
+  v.setUint16(4,f((e.clientX-(W-vw*s)/2)/(vw*s)));v.setUint16(6,f((e.clientY-(H-vh*s)/2)/(vh*s)));v.setUint16(8,f(e.pressure));
+  v.setInt8(10,e.tiltX||0);v.setInt8(11,e.tiltY||0);
+  if(phase===1&&!b[2]){const i=queue.findLastIndex(r=>r[0]===id);if(i>=0&&queue[i][1]===1){queue[i]=b;return}}
+  queue.push(b)}
+async function flush(){
+  if(sending)return;sending=true;
+  while(queue.length){const all=new Uint8Array(queue.length*12);queue.forEach((b,i)=>all.set(b,i*12));queue=[];
+    try{await fetch('/touch',{method:'POST',body:all})}catch{queue=[]}}
+  sending=false}
+const on=(n,p)=>addEventListener(n,e=>{if($('cover').hidden){e.preventDefault();
+  if(p===1&&e.pointerType==='pen'&&e.getCoalescedEvents)for(const c of e.getCoalescedEvents())record(Object.assign({},{pointerId:e.pointerId,pointerType:'pen',clientX:c.clientX,clientY:c.clientY,pressure:c.pressure,tiltX:c.tiltX,tiltY:c.tiltY}),1);else record(e,p);flush()}},{passive:false});
+on('pointerdown',0);on('pointermove',1);on('pointerup',2);on('pointercancel',3);
+for(const n of['touchstart','touchmove','gesturestart','contextmenu','dblclick'])document.addEventListener(n,e=>{if($('cover').hidden)e.preventDefault()},{passive:false});
+</script>
