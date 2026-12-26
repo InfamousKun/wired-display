@@ -1,0 +1,23 @@
+// Icon and version of WiredDisplay.exe. After changing this or app.ico, run:
+//   x86_64-w64-mingw32-windres --preprocessor=cpp --preprocessor-arg=-P app.rc -O coff -o app_windows_amd64.syso
+1 ICON "app.ico"
+1 VERSIONINFO
+FILEVERSION 1,1,0,0
+PRODUCTVERSION 1,1,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Wired Display"
+      VALUE "ProductName", "Wired Display"
+      VALUE "ProductVersion", "1.1.0"
+      VALUE "FileVersion", "1.1.0"
+      VALUE "LegalCopyright", "Copyright (c) 2026 InfamousKun, MIT License"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

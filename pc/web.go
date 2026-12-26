@@ -29,6 +29,12 @@ func servePage(w http.ResponseWriter, name string) {
 	w.Write(b)
 }
 
+func serveIcon(w http.ResponseWriter, _ *http.Request) {
+	b, _ := ui.ReadFile("ui/icon.png")
+	w.Header().Set("Content-Type", "image/png")
+	w.Write(b)
+}
+
 // serveWeb offers the web version, but only on the network link that an iPad's
 // Personal Hotspot creates over USB. It never listens on Wi-Fi or a LAN.
 func (a *App) serveWeb(ctx context.Context) {
@@ -62,11 +68,7 @@ func (a *App) serveWeb(ctx context.Context) {
 func (a *App) webHandler(addr string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { servePage(w, "ui/ipad.html") })
-	mux.HandleFunc("GET /icon.png", func(w http.ResponseWriter, r *http.Request) {
-		b, _ := ui.ReadFile("ui/icon.png")
-		w.Header().Set("Content-Type", "image/png")
-		w.Write(b)
-	})
+	mux.HandleFunc("GET /icon.png", serveIcon)
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.status()) })
 	mux.HandleFunc("GET /stream", a.webStream)
 	mux.HandleFunc("POST /touch", func(w http.ResponseWriter, r *http.Request) {

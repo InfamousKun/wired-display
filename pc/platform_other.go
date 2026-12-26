@@ -52,3 +52,8 @@ func encoderInstalled() bool        { return true }
 func installAll(func(string)) error { return nil }
 func removeDriver() error           { return nil }
 func usbNetworkIP() string          { return os.Getenv("SIM_IP") }
+
+var simAutostart bool
+
+func autostartOn() bool          { return simAutostart }
+func setAutostart(on bool) error { simAutostart = on; return nil }

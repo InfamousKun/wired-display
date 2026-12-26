@@ -55,7 +55,7 @@ func platformStart() bool {
 			fatalBox(err.Error())
 			return true
 		}
-		r, _, _ := shell32.NewProc("ShellExecuteW").Call(0, ptr(utf16p("runas")), ptr(utf16p(exe)), 0, 0, 1)
+		r, _, _ := shell32.NewProc("ShellExecuteW").Call(0, ptr(utf16p("runas")), ptr(utf16p(exe)), ptr(utf16p(strings.Join(os.Args[1:], " "))), 0, 1)
 		if r <= 32 {
 			fatalBox("Wired Display needs administrator permission to add a monitor. Open it again and choose Yes.")
 		}
@@ -480,6 +480,52 @@ func usbNetworkIP() string {
 func cstr(b []byte) string {
 	s, _, _ := strings.Cut(string(b), "\x00")
 	return s
+}
+
+// --- Start with Windows ----------------------------------------------------
+
+const taskName = "Wired Display"
+
+func autostartOn() bool {
+	c := exec.Command("schtasks", "/query", "/tn", taskName)
+	hideConsole(c)
+	return c.Run() == nil
+}
+
+// setAutostart uses a scheduled task, because Windows blocks ordinary startup
+// entries for apps that need administrator permission. The task runs a copy in
+// Program Files: other programs could replace the downloaded one and gain
+// administrator rights at the next sign-in.
+func setAutostart(on bool) error {
+	if !on {
+		if !autostartOn() {
+			return nil
+		}
+		_, err := powershell(fmt.Sprintf(`Unregister-ScheduledTask -TaskName '%s' -Confirm:$false`, taskName))
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	installed := filepath.Join(dataDir(), "WiredDisplay.exe")
+	if !strings.EqualFold(exe, installed) {
+		b, err := os.ReadFile(exe)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(installed, b, 0o755); err != nil {
+			return err
+		}
+	}
+	// The defaults would skip the task on battery and stop it after three days.
+	_, err = powershell(fmt.Sprintf(`$u=[Security.Principal.WindowsIdentity]::GetCurrent().Name;`+
+		`$a=New-ScheduledTaskAction -Execute '"%s"' -Argument '%s';`+
+		`$t=New-ScheduledTaskTrigger -AtLogOn -User $u;`+
+		`$p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest;`+
+		`$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0 -MultipleInstances IgnoreNew;`+
+		`Register-ScheduledTask -TaskName '%s' -Action $a -Trigger $t -Principal $p -Settings $s -Force|Out-Null`, installed, backgroundFlag, taskName))
+	return err
 }
 
 // --- One-time setup --------------------------------------------------------

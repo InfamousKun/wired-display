@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -20,6 +21,8 @@ const (
 	devicePort  = 7345             // the iPad app listens here, on its loopback only
 	webPort     = 7346             // web version, served only on the iPad's USB network link
 	controlAddr = "127.0.0.1:7347" // status window
+
+	backgroundFlag = "--background" // started by Windows at sign-in: no window
 )
 
 // Status is what the control window and the iPad show.
@@ -32,6 +35,7 @@ type Status struct {
 	AppleUSB   bool    `json:"appleUsb"`
 	Device     bool    `json:"device"`
 	WebURL     string  `json:"webUrl"`
+	Autostart  bool    `json:"autostart"`
 	Resolution string  `json:"resolution"`
 	Hz         int     `json:"hz"`
 	FPS        float64 `json:"fps"`
@@ -181,25 +185,39 @@ func main() {
 	if platformStart() { // relaunched as administrator, or already running
 		return
 	}
-	if err := os.MkdirAll(dataDir(), 0o755); err == nil {
-		if f, err := os.Create(filepath.Join(dataDir(), "wired-display.log")); err == nil {
-			log.SetOutput(io.MultiWriter(f, os.Stderr))
-		}
-	}
+	background := slices.Contains(os.Args[1:], backgroundFlag)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := &App{kick: make(chan struct{}, 1), quit: cancel}
 
 	ln, err := net.Listen("tcp", controlAddr)
 	if err != nil {
-		openWindow("http://" + controlAddr) // another copy owns the port
+		if !background {
+			openWindow("http://" + controlAddr) // another copy owns the port
+		}
 		return
+	}
+	if err := os.MkdirAll(dataDir(), 0o755); err == nil {
+		if f, err := os.Create(filepath.Join(dataDir(), "wired-display.log")); err == nil {
+			log.SetOutput(io.MultiWriter(f, os.Stderr))
+		}
 	}
 	go http.Serve(ln, a.controlHandler())
 
 	hideDisplay() // clear a monitor left behind by a crash
 	a.checkSetup()
-	openWindow("http://" + controlAddr)
+	if !background {
+		openWindow("http://" + controlAddr)
+	}
+	go func() {
+		on := autostartOn()
+		if on { // keep the copy that Windows starts up to date
+			if err := setAutostart(true); err != nil {
+				log.Printf("start with Windows: %v", err)
+			}
+		}
+		a.update(func(s *Status) { s.Autostart = on })
+	}()
 	go a.watch(ctx)
 	go a.serveWeb(ctx)
 	<-ctx.Done()
@@ -264,6 +282,16 @@ func (a *App) controlHandler() http.Handler {
 		}
 		a.checkSetup()
 	})
+	mux.HandleFunc("POST /autostart", func(w http.ResponseWriter, r *http.Request) {
+		on := r.URL.Query().Get("on") == "1"
+		if err := setAutostart(on); err != nil {
+			log.Printf("start with Windows: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		a.update(func(s *Status) { s.Autostart = on })
+	})
+	mux.HandleFunc("GET /icon.png", serveIcon)
 	mux.HandleFunc("POST /quit", func(w http.ResponseWriter, r *http.Request) { a.quit() })
 	return sameOrigin(mux, func(host string) bool { return host == controlAddr })
 }
