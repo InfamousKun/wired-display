@@ -1,44 +1,112 @@
-# Wired Display
+![Wired Display: your iPad as a real Windows monitor, over the cable](docs/images/banner.png)
 
-Use an iPad as an extra Windows monitor over a USB cable. Nothing is sent over Wi-Fi.
+[![Build](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml/badge.svg)](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/InfamousKun/wired-display)](https://github.com/InfamousKun/wired-display/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0b7a4b)](LICENSE)
 
-It picks the iPad's own resolution, up to 120 Hz, and the best video encoder on the PC (NVIDIA, AMD, Intel, then the processor). Fingers and Apple Pencil work as Windows touch and pen, with pressure and tilt.
+Wired Display turns an iPad into an extra Windows monitor over a USB cable. It is free, open source, and never sends your screen over Wi-Fi.
 
-## PC
+**Created by [infamouskun](https://linktr.ee/infamouskun)**
 
-1. Install iTunes from https://www.apple.com/itunes/download/win64 (not the Microsoft Store version). It contains Apple's USB driver.
-2. Open `WiredDisplay.exe` and choose Yes. The app isn't signed, so Windows may first show a warning: More info, then Run anyway.
+**[Download](https://github.com/InfamousKun/wired-display/releases/latest)** · [Install](#install) · [Troubleshooting](docs/troubleshooting.md) · [How it works](docs/how-it-works.md)
+
+## Features
+
+- **A real monitor.** Windows sees a separate display, so you can extend, arrange and scale it like any other.
+- **Your iPad's native size, up to 120 Hz.** Both are detected and turned on for you.
+- **Hardware video.** Uses HEVC or H.264 on NVIDIA, AMD or Intel graphics, with a processor fallback.
+- **Touch and Apple Pencil.** Fingers act as Windows touch. The Pencil acts as a pen with pressure and tilt.
+- **Cable only.** The iPad app accepts connections only from the USB cable.
+- **Recovers by itself** after unplugging, rotating, locking or an admin prompt.
+
+<p align="center"><img src="docs/images/status.png" width="400" alt="The PC window showing a live connection at 2388 by 1668 and 120 Hz"></p>
+
+## Requirements
+
+| | |
+|---|---|
+| **PC** | 64-bit Windows 10 version 1809 or later, or Windows 11 |
+| **iPad** | iPadOS 15 or later. 120 Hz needs an iPad with ProMotion |
+| **Cable** | Any USB cable that carries data, not only power |
+| **Apple's USB driver** | Comes with [iTunes from Apple](https://www.apple.com/itunes/download/win64) |
+
+## Install
+
+### 1. PC
+
+1. Install [iTunes from Apple](https://www.apple.com/itunes/download/win64), not the Microsoft Store version.
+2. Download `WiredDisplay.exe` from the [latest release](https://github.com/InfamousKun/wired-display/releases/latest) and open it. Choose **Yes** when Windows asks for permission.
 3. Click **Set up this PC**. This downloads about 200 MB once.
 
-Needs 64-bit Windows 10 version 1809 or later. Files go in `C:\Program Files\Wired Display` and `C:\VirtualDisplayDriver`.
+> [!NOTE]
+> The app isn't code-signed, so Windows may warn you the first time. The app needs administrator permission to add a monitor. You can [build it yourself](CONTRIBUTING.md#build) instead.
 
-## iPad app
+### 2. iPad
 
-Works on any iPad with iPadOS 15 or later.
+The iPad app isn't on the App Store, so you install it over the cable with your own Apple ID.
 
-1. Get `WiredDisplay.ipa` from this repository's Actions tab: open the newest build and download `WiredDisplay-iPad`, then unzip it.
-2. Install it with Sideloadly (https://sideloadly.io) over the cable.
-3. On the iPad, turn on Settings > Privacy & Security > Developer Mode, then trust your Apple ID in Settings > General > VPN & Device Management.
-4. Open Wired Display on the iPad.
+1. Download `WiredDisplay.ipa` from the [latest release](https://github.com/InfamousKun/wired-display/releases/latest).
+2. Open it in [Sideloadly](https://sideloadly.io), enter your Apple ID and click **Start**.
+3. On the iPad, trust your Apple ID in **Settings > General > VPN & Device Management**.
+4. Turn on **Settings > Privacy & Security > Developer Mode** and let the iPad restart.
 
-With a free Apple ID, the app has to be installed again every 7 days. A paid developer account lasts a year.
+With a free Apple ID, you need to repeat step 2 every 7 days. That is Apple's limit.
 
-## Web version
+**Stuck on `device error 13.0` or `Invalid HostID (-21)`?** See the [fix](docs/troubleshooting.md#sideloadly-device-error-130).
 
-For Wi-Fi + Cellular iPads only, because Safari can reach the PC over USB only through Personal Hotspot.
+### 3. Connect
+
+Plug in the cable, open Wired Display on both devices, and the iPad becomes a monitor. Drag it into place in **Windows Settings > System > Display**.
+
+## What has been tested
+
+| Setup | Result |
+|---|---|
+| iPad Pro 11-inch (2018), iPadOS 26.6.2, RTX 4070 laptop | Connects at 2388 × 1668 and 120 Hz with HEVC |
+| AMD and Intel graphics | Not tested on real hardware yet |
+| Web version | Tested in a desktop browser only |
+
+Tried another setup? Please [report it](https://github.com/InfamousKun/wired-display/issues/new?template=device_report.yml), even if it just worked.
+
+## Limits
+
+- No sound, HDR or iPad keyboard input.
+- One iPad at a time.
+- No Mac or Linux version. On a Mac, use Apple's Sidecar.
+
+<details>
+<summary><b>Web version, without installing the iPad app</b></summary>
+
+This works only on Wi-Fi + Cellular iPads, because Safari can reach the PC over USB only through Personal Hotspot.
 
 1. Turn on Personal Hotspot and plug in the cable.
-2. Open the address shown in the PC window in Safari, then Share > Add to Home Screen.
+2. Open the address shown in the PC window in Safari.
 
-It has more delay than the app, and Auto-Lock may dim the screen. While the hotspot is on, the PC may use the iPad's mobile data for its internet.
+It has more delay than the app. While the hotspot is on, the PC may use the iPad's mobile data.
 
-## If something goes wrong
+</details>
 
-The PC window says what to do next. **Show log** has the details. To undo setup, use **Remove monitor driver**, then delete the two folders above.
+## Uninstall
 
-## Build
+1. In the PC window, click **Remove monitor driver**, then **Quit**.
+2. Delete `C:\Program Files\Wired Display` and `C:\VirtualDisplayDriver`.
 
-`cd pc && go test . && GOOS=windows go build -ldflags "-H windowsgui" -o WiredDisplay.exe .`
-The iPad app builds with `ipad/build.sh` on a Mac, or by itself on GitHub.
+If you used Virtual Display Driver before, your old settings are saved next to the current ones as `vdd_settings.xml.before-wired-display`.
 
-Uses [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), [nefcon](https://github.com/nefarius/nefcon) and [FFmpeg](https://ffmpeg.org), downloaded during setup.
+## Contributing
+
+Bug reports, device reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems [privately](SECURITY.md).
+
+## Credits
+
+Setup downloads these projects from their own releases:
+
+- [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) (MIT) adds the monitor to Windows.
+- [nefcon](https://github.com/nefarius/nefcon) (MIT) installs the driver.
+- [FFmpeg](https://ffmpeg.org) (GPL build by [BtbN](https://github.com/BtbN/FFmpeg-Builds)) captures and encodes the screen.
+
+## License
+
+[MIT](LICENSE). This is an independent project, not affiliated with or endorsed by Apple or Microsoft.
+
+More from the creator: [linktr.ee/infamouskun](https://linktr.ee/infamouskun)
