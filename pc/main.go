@@ -1,0 +1,292 @@
+// Wired Display turns an iPad into an extra Windows monitor over a USB cable.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+const (
+	devicePort  = 7345             // the iPad app listens here, on its loopback only
+	webPort     = 7346             // web version, served only on the iPad's USB network link
+	controlAddr = "127.0.0.1:7347" // status window
+)
+
+// Status is what the control window and the iPad show.
+type Status struct {
+	Phase      string  `json:"phase"` // setup, installing, waiting, starting, live, error
+	Message    string  `json:"message"`
+	Help       string  `json:"help"`
+	Driver     bool    `json:"driver"`
+	Encoder    bool    `json:"encoder"`
+	AppleUSB   bool    `json:"appleUsb"`
+	Device     bool    `json:"device"`
+	WebURL     string  `json:"webUrl"`
+	Resolution string  `json:"resolution"`
+	Hz         int     `json:"hz"`
+	FPS        float64 `json:"fps"`
+	Mbps       float64 `json:"mbps"`
+	Codec      string  `json:"codec"`
+}
+
+type App struct {
+	mu   sync.Mutex
+	st   Status
+	kick chan struct{}
+	quit context.CancelFunc
+
+	sess     sync.Mutex // held for the whole of one streaming session
+	owner    string     // "", "app" or "web"
+	stopSess context.CancelFunc
+
+	setupMu   sync.Mutex
+	lastGood  string // encoder that worked last time
+	hideTimer *time.Timer
+}
+
+func (a *App) update(f func(*Status)) {
+	a.mu.Lock()
+	f(&a.st)
+	a.mu.Unlock()
+}
+
+func (a *App) status() Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.st
+}
+
+func (a *App) phase(p, msg, help string) {
+	a.update(func(s *Status) {
+		if s.Phase != p || s.Message != msg {
+			log.Printf("%s: %s %s", p, msg, help)
+		}
+		s.Phase, s.Message, s.Help = p, msg, help
+		if p != "live" {
+			s.FPS, s.Mbps = 0, 0
+		}
+	})
+}
+
+func (a *App) ready() bool {
+	s := a.status()
+	return s.Driver && s.Encoder && s.Phase != "installing"
+}
+
+// claim makes the caller the only active session. The native app may take over
+// from the web version; the web version may not take over from the app.
+func (a *App) claim(parent context.Context, who string) (context.Context, func(), error) {
+	a.mu.Lock()
+	if who == "web" && a.owner == "app" {
+		a.mu.Unlock()
+		return nil, nil, errors.New("The iPad app is already connected. Close it to use the web version.")
+	}
+	if a.stopSess != nil {
+		a.stopSess()
+	}
+	a.mu.Unlock()
+
+	a.sess.Lock()
+	ctx, cancel := context.WithCancel(parent)
+	a.mu.Lock()
+	a.owner, a.stopSess = who, cancel
+	if a.hideTimer != nil {
+		a.hideTimer.Stop()
+	}
+	a.mu.Unlock()
+
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		a.owner, a.stopSess = "", nil
+		// A short unplug should not shuffle every open window, so wait before
+		// removing the monitor.
+		a.hideTimer = time.AfterFunc(10*time.Second, func() {
+			if a.sess.TryLock() {
+				defer a.sess.Unlock()
+				hideDisplay()
+			}
+		})
+		a.mu.Unlock()
+		a.phase("waiting", "Waiting for your iPad", "Open Wired Display on the iPad.")
+		a.sess.Unlock()
+	}, nil
+}
+
+// watch keeps looking for a cabled iPad and serves it until ctx ends.
+func (a *App) watch(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := a.tryDevice(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("iPad link: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-a.kick:
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (a *App) idle(msg, help string) {
+	a.mu.Lock()
+	busy := a.owner != "" || a.st.Phase == "installing" || a.st.Phase == "error"
+	a.mu.Unlock()
+	if !busy {
+		a.phase("waiting", msg, help)
+	}
+}
+
+func (a *App) tryDevice(ctx context.Context) error {
+	if !a.ready() {
+		return nil
+	}
+	devs, err := listDevices()
+	a.update(func(s *Status) { s.AppleUSB = err == nil; s.Device = len(devs) > 0 })
+	if err != nil {
+		startAppleService()
+		a.idle("Apple's USB driver isn't running",
+			"Install iTunes from apple.com/itunes/download/win64, not the Microsoft Store version, then plug the iPad back in.")
+		return nil
+	}
+	if len(devs) == 0 {
+		a.idle("Plug in your iPad", "Use a data cable. If the iPad asks, tap Trust and enter its passcode.")
+		return nil
+	}
+	for _, d := range devs {
+		conn, err := dialDevice(d.ID, devicePort)
+		if err != nil {
+			if errors.Is(err, errRefused) {
+				a.idle("iPad found", "Open Wired Display on the iPad and unlock it.")
+			} else {
+				a.idle("iPad found, but it isn't answering", "Unlock the iPad, tap Trust if asked, then plug it in again.")
+			}
+			continue
+		}
+		return a.serveNative(ctx, conn, d)
+	}
+	return nil
+}
+
+func main() {
+	if platformStart() { // relaunched as administrator, or already running
+		return
+	}
+	if err := os.MkdirAll(dataDir(), 0o755); err == nil {
+		if f, err := os.Create(filepath.Join(dataDir(), "wired-display.log")); err == nil {
+			log.SetOutput(io.MultiWriter(os.Stderr, f))
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a := &App{kick: make(chan struct{}, 1), quit: cancel}
+
+	ln, err := net.Listen("tcp", controlAddr)
+	if err != nil {
+		openWindow("http://" + controlAddr) // another copy owns the port
+		return
+	}
+	go http.Serve(ln, a.controlHandler())
+
+	hideDisplay() // clear a monitor left behind by a crash
+	a.checkSetup()
+	openWindow("http://" + controlAddr)
+	go a.watch(ctx)
+	go a.serveWeb(ctx)
+	<-ctx.Done()
+
+	a.mu.Lock()
+	if a.stopSess != nil {
+		a.stopSess()
+	}
+	a.mu.Unlock()
+	a.sess.Lock()
+	hideDisplay()
+	releaseTouch()
+	time.Sleep(200 * time.Millisecond) // let the window receive its last reply
+}
+
+func (a *App) checkSetup() {
+	drv, enc := driverInstalled(), encoderInstalled()
+	a.update(func(s *Status) { s.Driver, s.Encoder = drv, enc })
+	if drv && enc {
+		a.phase("waiting", "Looking for your iPad", "")
+	} else {
+		a.phase("setup", "One-time setup", "Installs the virtual monitor driver and the video encoder.")
+	}
+}
+
+func (a *App) install() {
+	if !a.setupMu.TryLock() {
+		return
+	}
+	defer a.setupMu.Unlock()
+	step := func(m string) { a.phase("installing", m, "This happens once.") }
+	step("Starting setup")
+	if err := installAll(step); err != nil {
+		a.checkSetup()
+		a.phase("error", "Setup didn't finish", err.Error())
+		return
+	}
+	a.checkSetup()
+}
+
+func (a *App) controlHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { servePage(w, "ui/control.html") })
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.status()) })
+	mux.HandleFunc("GET /log", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		b, _ := os.ReadFile(filepath.Join(dataDir(), "wired-display.log"))
+		w.Write(b)
+	})
+	mux.HandleFunc("POST /install", func(w http.ResponseWriter, r *http.Request) { go a.install() })
+	mux.HandleFunc("POST /remove", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		busy := a.owner != ""
+		a.mu.Unlock()
+		if busy {
+			http.Error(w, "Disconnect the iPad first.", http.StatusConflict)
+			return
+		}
+		if err := removeDriver(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		a.checkSetup()
+	})
+	mux.HandleFunc("POST /quit", func(w http.ResponseWriter, r *http.Request) { a.quit() })
+	return sameOrigin(mux, func(host string) bool { return host == controlAddr })
+}
+
+// sameOrigin stops other web pages from reaching these endpoints, including by
+// pointing their own domain name at this address.
+func sameOrigin(h http.Handler, hostOK func(string) bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		o := r.Header.Get("Origin")
+		if !hostOK(r.Host) || (o != "" && o != "http://"+r.Host) || (r.Method == http.MethodPost && o == "") {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("reply: %v", err)
+	}
+}
+
+func resolution(w, h int) string { return fmt.Sprintf("%d × %d", w, h) }

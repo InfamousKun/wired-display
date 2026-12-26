@@ -1,0 +1,640 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var simEncoders []Encoder // test rig only, see platform_other.go
+
+var (
+	user32   = syscall.NewLazyDLL("user32.dll")
+	shell32  = syscall.NewLazyDLL("shell32.dll")
+	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	iphlpapi = syscall.NewLazyDLL("iphlpapi.dll")
+	dxgi     = syscall.NewLazyDLL("dxgi.dll")
+)
+
+func utf16p(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
+func ptr[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }
+func hideConsole(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func programDir(parts ...string) string {
+	return filepath.Join(append([]string{os.Getenv("ProgramFiles")}, parts...)...)
+}
+
+// Everything lives in Program Files because this app runs as administrator:
+// other programs must not be able to swap the files that it starts.
+func dataDir() string        { return programDir("Wired Display") }
+func ffmpegPath() string     { return filepath.Join(dataDir(), "ffmpeg.exe") }
+func encoderInstalled() bool { _, err := os.Stat(ffmpegPath()); return err == nil }
+
+// platformStart reports true when this copy should exit.
+func platformStart() bool {
+	user32.NewProc("SetProcessDpiAwarenessContext").Call(^uintptr(3)) // per-monitor v2
+	if admin, _, _ := shell32.NewProc("IsUserAnAdmin").Call(); admin == 0 {
+		exe, err := os.Executable()
+		if err != nil {
+			fatalBox(err.Error())
+			return true
+		}
+		r, _, _ := shell32.NewProc("ShellExecuteW").Call(0, ptr(utf16p("runas")), ptr(utf16p(exe)), 0, 0, 1)
+		if r <= 32 {
+			fatalBox("Wired Display needs administrator permission to add a monitor. Open it again and choose Yes.")
+		}
+		return true
+	}
+	// Keep the PC awake while the app runs.
+	kernel32.NewProc("SetThreadExecutionState").Call(0x80000001)
+	return false
+}
+
+func fatalBox(msg string) {
+	user32.NewProc("MessageBoxW").Call(0, ptr(utf16p(msg)), ptr(utf16p("Wired Display")), 0x30)
+}
+
+func openWindow(url string) {
+	for _, base := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
+		edge := filepath.Join(base, `Microsoft\Edge\Application\msedge.exe`)
+		if _, err := os.Stat(edge); err == nil {
+			if exec.Command(edge, "--app="+url, "--window-size=460,680").Start() == nil {
+				return
+			}
+		}
+	}
+	shell32.NewProc("ShellExecuteW").Call(0, ptr(utf16p("open")), ptr(utf16p(url)), 0, 0, 1)
+}
+
+func startAppleService() {
+	c := exec.Command("sc", "start", "Apple Mobile Device Service")
+	hideConsole(c)
+	c.Run()
+}
+
+func powershell(script string) (string, error) {
+	c := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference='Stop';"+script)
+	hideConsole(c)
+	b, err := c.CombinedOutput()
+	s := strings.TrimSpace(string(b))
+	if err != nil {
+		return s, fmt.Errorf("%w: %s", err, s)
+	}
+	return s, nil
+}
+
+// --- Virtual monitor -------------------------------------------------------
+
+const (
+	vddDir  = `C:\VirtualDisplayDriver`
+	findVDD = `$d=@(Get-PnpDevice -Class Display -ErrorAction SilentlyContinue|?{$_.HardwareID -contains 'Root\MttVDD' -and $_.Present});`
+)
+
+func driverInstalled() bool {
+	s, err := powershell(findVDD + `$d.Count`)
+	return err == nil && s != "" && s != "0"
+}
+
+type displayDevice struct {
+	cb           uint32
+	DeviceName   [32]uint16
+	DeviceString [128]uint16
+	StateFlags   uint32
+	DeviceID     [128]uint16
+	DeviceKey    [128]uint16
+}
+
+type devMode struct {
+	DeviceName                              [32]uint16
+	SpecVersion, DriverVersion, Size, Extra uint16
+	Fields                                  uint32
+	X, Y                                    int32
+	Orientation, FixedOutput                uint32
+	_                                       [5]int16
+	FormName                                [32]uint16
+	LogPixels                               uint16
+	BitsPerPel, Width, Height, Flags, Freq  uint32
+	_                                       [8]uint32
+}
+
+func enumDevices(name *uint16, i, flags int) (d displayDevice, ok bool) {
+	d.cb = uint32(unsafe.Sizeof(d))
+	r, _, _ := user32.NewProc("EnumDisplayDevicesW").Call(ptr(name), uintptr(i), ptr(&d), uintptr(flags))
+	return d, r != 0
+}
+
+// findDisplay returns the Windows name of the virtual monitor, such as \\.\DISPLAY5.
+func findDisplay() (name string, attached bool) {
+	for i := 0; ; i++ {
+		d, ok := enumDevices(nil, i, 0)
+		if !ok {
+			return name, false
+		}
+		hit := strings.Contains(syscall.UTF16ToString(d.DeviceString[:]), "Virtual Display Driver")
+		for j := 0; !hit; j++ {
+			m, ok := enumDevices(&d.DeviceName[0], j, 0)
+			if !ok {
+				break
+			}
+			hit = strings.Contains(syscall.UTF16ToString(m.DeviceID[:]), "MTT1337")
+		}
+		if hit {
+			n := syscall.UTF16ToString(d.DeviceName[:])
+			if d.StateFlags&1 != 0 {
+				return n, true
+			}
+			if name == "" {
+				name = n
+			}
+		}
+	}
+}
+
+func modes(name string) (out []devMode) {
+	for i := 0; ; i++ {
+		var m devMode
+		m.Size = uint16(unsafe.Sizeof(m))
+		if r, _, _ := user32.NewProc("EnumDisplaySettingsW").Call(ptr(utf16p(name)), uintptr(i), ptr(&m)); r == 0 {
+			return out
+		}
+		out = append(out, m)
+	}
+}
+
+func currentMode(name string) (m devMode, ok bool) {
+	m.Size = uint16(unsafe.Sizeof(m))
+	r, _, _ := user32.NewProc("EnumDisplaySettingsW").Call(ptr(utf16p(name)), 0xFFFFFFFF, ptr(&m))
+	return m, r != 0
+}
+
+func bestHz(name string, w, h, hz int) int {
+	best := 0
+	for _, m := range modes(name) {
+		if int(m.Width) == w && int(m.Height) == h && int(m.Freq) <= hz {
+			best = max(best, int(m.Freq))
+		}
+	}
+	return best
+}
+
+var resRe = regexp.MustCompile(`(?s)<resolutions>.*?</resolutions>`)
+
+// addMode writes the iPad's exact size, both ways up, into the driver's settings.
+func addMode(w, h int) (changed bool, err error) {
+	path := filepath.Join(vddDir, "vdd_settings.xml")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	entry := func(w, h int) string {
+		return fmt.Sprintf("<resolution><width>%d</width><height>%d</height><refresh_rate>60</refresh_rate></resolution>", w, h)
+	}
+	a, c := entry(w, h), entry(h, w)
+	if bytes.Contains(b, []byte(a)) && bytes.Contains(b, []byte(c)) {
+		return false, nil
+	}
+	if !resRe.Match(b) {
+		return false, errors.New("the monitor driver's settings file is damaged; remove the driver and run setup again")
+	}
+	b = resRe.ReplaceAllLiteral(b, []byte("<resolutions>"+a+c+"</resolutions>"))
+	return true, os.WriteFile(path, b, 0o644)
+}
+
+func waitFor(d time.Duration, f func() bool) bool {
+	for end := time.Now().Add(d); ; time.Sleep(150 * time.Millisecond) {
+		if f() {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
+}
+
+// showDisplay adds the monitor to the desktop at the requested mode.
+func showDisplay(w, h, hz int) (Display, error) {
+	changed, err := addMode(w, h)
+	if err != nil {
+		return Display{}, err
+	}
+	name, attached := findDisplay()
+	if name == "" || changed {
+		script := findVDD + `if(!$d){throw 'The monitor driver is missing. Run setup again.'};`
+		if changed {
+			script += `if($d[0].Status -eq 'OK'){$d|Disable-PnpDevice -Confirm:$false};`
+		}
+		if _, err := powershell(script + `$d|Enable-PnpDevice -Confirm:$false`); err != nil {
+			return Display{}, err
+		}
+		if !waitFor(8*time.Second, func() bool { name, attached = findDisplay(); return name != "" }) {
+			return Display{}, errors.New("the driver started but no monitor appeared; restart the PC once")
+		}
+	}
+	if !attached {
+		extend := func() { user32.NewProc("SetDisplayConfig").Call(0, 0, 0, 0, 0x80|0x4) } // apply, extend
+		waitFor(2*time.Second, func() bool { name, attached = findDisplay(); return attached })
+		if !attached {
+			extend()
+		}
+		if !waitFor(5*time.Second, func() bool { name, attached = findDisplay(); return attached }) {
+			return Display{}, errors.New("press Windows + P and choose Extend")
+		}
+	}
+	best := 0
+	if !waitFor(4*time.Second, func() bool { best = bestHz(name, w, h, hz); return best > 0 }) {
+		return Display{}, fmt.Errorf("Windows doesn't offer %d × %d on the new monitor", w, h)
+	}
+	cur, ok := currentMode(name)
+	if !ok || int(cur.Width) != w || int(cur.Height) != h || int(cur.Freq) != best {
+		m := devMode{Width: uint32(w), Height: uint32(h), Freq: uint32(best), Fields: 0x80000 | 0x100000 | 0x400000}
+		m.Size = uint16(unsafe.Sizeof(m))
+		r, _, _ := user32.NewProc("ChangeDisplaySettingsExW").Call(ptr(utf16p(name)), ptr(&m), 0, 1, 0)
+		if int32(r) != 0 {
+			return Display{}, fmt.Errorf("Windows refused %d × %d at %d Hz (code %d)", w, h, best, int32(r))
+		}
+	}
+	var d Display
+	if !waitFor(4*time.Second, func() bool { d, ok = findOutput(name); return ok && d.W == w && d.H == h }) {
+		return Display{}, errors.New("the graphics driver hasn't picked up the new monitor yet")
+	}
+	d.Hz = best
+	return d, nil
+}
+
+func hideDisplay() {
+	if name, _ := findDisplay(); name == "" {
+		return
+	}
+	if _, err := powershell(findVDD + `$d|Disable-PnpDevice -Confirm:$false`); err != nil {
+		log.Printf("hiding the monitor: %v", err)
+	}
+}
+
+type comObject struct{ vtbl *[32]uintptr }
+
+func (o *comObject) call(i int, args ...uintptr) uintptr {
+	r, _, _ := syscall.SyscallN(o.vtbl[i], append([]uintptr{ptr(o)}, args...)...)
+	return r
+}
+func (o *comObject) release() { o.call(2) }
+
+// findOutput maps a Windows display name to the indexes that FFmpeg uses.
+func findOutput(name string) (Display, bool) {
+	iid := syscall.GUID{Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: [8]byte{0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}}
+	var f *comObject
+	if hr, _, _ := dxgi.NewProc("CreateDXGIFactory1").Call(ptr(&iid), ptr(&f)); int32(hr) < 0 || f == nil {
+		return Display{}, false
+	}
+	defer f.release()
+	for ai := 0; ; ai++ {
+		var a *comObject
+		if int32(f.call(7, uintptr(ai), ptr(&a))) < 0 || a == nil {
+			return Display{}, false
+		}
+		for oi := 0; ; oi++ {
+			var o *comObject
+			if int32(a.call(7, uintptr(oi), ptr(&o))) < 0 || o == nil {
+				break
+			}
+			var desc struct {
+				Name       [32]uint16
+				L, T, R, B int32
+				Attached   int32
+				Rotation   uint32
+				Monitor    uintptr
+			}
+			hr := o.call(7, ptr(&desc))
+			o.release()
+			if int32(hr) >= 0 && syscall.UTF16ToString(desc.Name[:]) == name {
+				a.release()
+				return Display{Name: name, Adapter: ai, Output: oi, X: int(desc.L), Y: int(desc.T),
+					W: int(desc.R - desc.L), H: int(desc.B - desc.T)}, true
+			}
+		}
+		a.release()
+	}
+}
+
+// --- Touch and pencil ------------------------------------------------------
+
+type pointerInfo struct {
+	Type, ID, Frame, Flags uint32
+	Source, Target         uintptr
+	X, Y                   int32
+	_                      [6]int32
+	Time, History          uint32
+	InputData              int32
+	KeyStates              uint32
+	PerfCount              uint64
+	Button                 uint32
+	_                      uint32
+}
+
+// pointerRecord is POINTER_TYPE_INFO. Pen and touch share the space after Info.
+type pointerRecord struct {
+	Type uint32
+	_    uint32
+	Info pointerInfo
+	More [12]uint32
+}
+
+var pointerDevice [2]uintptr
+
+func injectContacts(pen bool, cs []Contact) error {
+	i, kind, count := 0, 2, 10
+	if pen {
+		i, kind, count = 1, 3, 1
+	}
+	if pointerDevice[i] == 0 {
+		p := user32.NewProc("CreateSyntheticPointerDevice")
+		if p.Find() != nil {
+			return errors.New("needs Windows 10 version 1809 or later")
+		}
+		h, _, err := p.Call(uintptr(kind), uintptr(count), 1)
+		if h == 0 {
+			return err
+		}
+		pointerDevice[i] = h
+	}
+	// These coordinates count from the corner of the whole desktop, not from
+	// the main monitor.
+	metric := func(n uintptr) int { r, _, _ := user32.NewProc("GetSystemMetrics").Call(n); return int(int32(r)) }
+	ox, oy := metric(76), metric(77)
+	rec := make([]pointerRecord, 0, len(cs))
+	for _, c := range cs {
+		if len(rec) == count {
+			break
+		}
+		r := pointerRecord{Type: uint32(kind)}
+		r.Info.Type, r.Info.ID = uint32(kind), uint32(c.ID)
+		if pen {
+			r.Info.ID = 0
+		}
+		r.Info.X, r.Info.Y = int32(c.X-ox), int32(c.Y-oy)
+		const inRange, contact = 0x2, 0x4
+		switch c.Phase {
+		case down:
+			r.Info.Flags = 0x10000 | inRange | contact
+		case move:
+			r.Info.Flags = 0x20000 | inRange | contact
+		case up:
+			r.Info.Flags = 0x40000
+		case cancelled:
+			r.Info.Flags = 0x40000 | 0x8000
+		}
+		if pen {
+			r.More[1] = 1 | 4 | 8 // pressure and both tilts are valid
+			r.More[2] = uint32(c.Pressure)
+			r.More[4], r.More[5] = uint32(int32(c.TiltX)), uint32(int32(c.TiltY))
+		} else {
+			r.More[1] = 1 | 4 // contact area and pressure are valid
+			r.More[2], r.More[3] = uint32(r.Info.X-8), uint32(r.Info.Y-8)
+			r.More[4], r.More[5] = uint32(r.Info.X+8), uint32(r.Info.Y+8)
+			r.More[11] = 512
+		}
+		rec = append(rec, r)
+	}
+	r, _, err := user32.NewProc("InjectSyntheticPointerInput").Call(pointerDevice[i], ptr(&rec[0]), uintptr(len(rec)))
+	if r == 0 {
+		return err
+	}
+	return nil
+}
+
+func releaseTouch() {
+	for _, h := range pointerDevice {
+		if h != 0 {
+			user32.NewProc("DestroySyntheticPointerDevice").Call(h)
+		}
+	}
+}
+
+// --- USB network link for the web version ----------------------------------
+
+func usbNetworkIP() string {
+	size := uint32(32 << 10)
+	for range 3 {
+		b := make([]byte, size)
+		r, _, _ := iphlpapi.NewProc("GetAdaptersInfo").Call(ptr(&b[0]), ptr(&size))
+		if r == 111 {
+			continue // buffer too small; size now holds the right value
+		}
+		if r != 0 {
+			return ""
+		}
+		for a := (*syscall.IpAdapterInfo)(unsafe.Pointer(&b[0])); a != nil; a = a.Next {
+			desc := cstr(a.Description[:])
+			ip := cstr(a.IpAddressList.IpAddress.String[:])
+			if strings.Contains(desc, "Apple Mobile Device Ethernet") && ip != "0.0.0.0" {
+				return ip
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+func cstr(b []byte) string {
+	s, _, _ := strings.Cut(string(b), "\x00")
+	return s
+}
+
+// --- One-time setup --------------------------------------------------------
+
+const (
+	vddURL = "https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23/VirtualDisplayDriver-x86.Driver.Only.zip"
+	vddSum = "e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a"
+	nefURL = "https://github.com/nefarius/nefcon/releases/download/v1.14.0/nefcon_v1.14.0.zip"
+	nefSum = "a15557da24a9efca203158de3b43b0eaf982db231f0194031f1ed428bc13e669"
+	ffBase = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
+)
+
+func installAll(step func(string)) error {
+	if !encoderInstalled() {
+		if err := installEncoder(step); err != nil {
+			return fmt.Errorf("Video encoder: %w", err)
+		}
+	}
+	if !driverInstalled() {
+		if err := installDriver(step); err != nil {
+			return fmt.Errorf("Monitor driver: %w", err)
+		}
+	}
+	return nil
+}
+
+func installEncoder(step func(string)) error {
+	tmp := filepath.Join(dataDir(), "encoder.zip")
+	defer os.Remove(tmp)
+	var err error
+	// shortcut: follows FFmpeg 8.1 while that branch is built, then the main branch
+	for _, n := range []string{"ffmpeg-n8.1-latest-win64-gpl-8.1.zip", "ffmpeg-master-latest-win64-gpl.zip"} {
+		if err = download(ffBase+n, tmp, "", func(p int) { step(fmt.Sprintf("Downloading the video encoder, %d%%", p)) }); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	step("Unpacking the video encoder")
+	part := ffmpegPath() + ".part"
+	if err := unzip(tmp, func(name string) string {
+		if strings.HasSuffix(name, "/bin/ffmpeg.exe") {
+			return part
+		}
+		return ""
+	}); err != nil {
+		return err
+	}
+	return os.Rename(part, ffmpegPath())
+}
+
+func installDriver(step func(string)) error {
+	tmp := filepath.Join(dataDir(), "setup")
+	defer os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return err
+	}
+	step("Downloading the monitor driver")
+	quiet := func(int) {}
+	for _, f := range [][3]string{{vddURL, vddSum, "vdd.zip"}, {nefURL, nefSum, "nef.zip"}} {
+		z := filepath.Join(tmp, f[2])
+		if err := download(f[0], z, f[1], quiet); err != nil {
+			return err
+		}
+		if err := unzip(z, func(name string) string {
+			if strings.HasPrefix(name, "VirtualDisplayDriver/") || name == "x64/nefconc.exe" {
+				return filepath.Join(tmp, filepath.Base(name))
+			}
+			return ""
+		}); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(vddDir, 0o755); err != nil {
+		return err
+	}
+	settings, err := os.ReadFile(filepath.Join(tmp, "vdd_settings.xml"))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(vddDir, "vdd_settings.xml"), settings, 0o644); err != nil {
+		return err
+	}
+	step("Installing the monitor driver")
+	// Trust only the publisher's own certificate, so Windows installs without a prompt.
+	if _, err := powershell(fmt.Sprintf(`$c=New-Object Security.Cryptography.X509Certificates.X509Certificate2Collection;$c.Import('%s');`+
+		`$s=New-Object Security.Cryptography.X509Certificates.X509Store('TrustedPublisher','LocalMachine');$s.Open('ReadWrite');`+
+		`$c|?{$_.Subject -like 'CN=SignPath Foundation,*'}|%%{$s.Add($_)};$s.Close()`, filepath.Join(tmp, "mttvdd.cat"))); err != nil {
+		return err
+	}
+	c := exec.Command(filepath.Join(tmp, "nefconc.exe"), "install", filepath.Join(tmp, "MttVDD.inf"), `Root\MttVDD`)
+	hideConsole(c)
+	c.Dir = tmp
+	out, err := c.CombinedOutput()
+	log.Printf("driver install: %s", bytes.TrimSpace(out))
+	if !waitFor(20*time.Second, driverInstalled) {
+		return fmt.Errorf("Windows didn't accept it (%v). Restart the PC and run setup again", err)
+	}
+	hideDisplay()
+	return nil
+}
+
+func removeDriver() error {
+	_, err := powershell(findVDD + `$inf=@(Get-CimInstance Win32_PnPSignedDriver|?{$_.HardWareID -contains 'Root\MttVDD'}|%{$_.InfName}|select -Unique);` +
+		`$d|%{pnputil /remove-device $_.InstanceId|Out-Null};$inf|?{$_}|%{pnputil /delete-driver $_ /uninstall /force|Out-Null};` +
+		`$s=New-Object Security.Cryptography.X509Certificates.X509Store('TrustedPublisher','LocalMachine');$s.Open('ReadWrite');` +
+		`@($s.Certificates|?{$_.Subject -like 'CN=SignPath Foundation,*'})|%{$s.Remove($_)};$s.Close()`)
+	return err
+}
+
+func download(url, path, sum string, progress func(int)) error {
+	resp, err := http.Get(url)
+	if err != nil {
+		return fmt.Errorf("download failed, check your internet connection (%w)", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download failed: %s", resp.Status)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	var n int64
+	last := -1
+	buf := make([]byte, 1<<20)
+	for {
+		k, rerr := resp.Body.Read(buf)
+		if k > 0 {
+			if _, err := f.Write(buf[:k]); err != nil {
+				return err
+			}
+			h.Write(buf[:k])
+			n += int64(k)
+			if p := int(n * 100 / max(resp.ContentLength, n)); p != last {
+				last = p
+				progress(p)
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return fmt.Errorf("download was interrupted (%w)", rerr)
+		}
+	}
+	if sum != "" && hex.EncodeToString(h.Sum(nil)) != sum {
+		return errors.New("the download doesn't match the expected file, so it was not used")
+	}
+	return f.Close()
+}
+
+// unzip extracts the entries for which dest returns a path.
+func unzip(path string, dest func(string) string) error {
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	found := false
+	for _, e := range z.File {
+		to := dest(e.Name)
+		if to == "" || e.FileInfo().IsDir() {
+			continue
+		}
+		found = true
+		r, err := e.Open()
+		if err != nil {
+			return err
+		}
+		f, err := os.Create(to)
+		if err == nil {
+			_, err = io.Copy(f, r)
+			err = errors.Join(err, f.Close())
+		}
+		r.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if !found {
+		return errors.New("the download has an unexpected layout")
+	}
+	return nil
+}
