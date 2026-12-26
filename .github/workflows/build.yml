@@ -1,0 +1,23 @@
+name: build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  ipad:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh ipad/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: WiredDisplay-iPad, path: ipad/WiredDisplay.ipa, if-no-files-found: error }
+  pc:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: pc } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: pc/go.mod, cache: false }
+      - run: go vet . && go test .
+      - run: go build -trimpath -ldflags "-s -w -H windowsgui" -o WiredDisplay.exe .
+      - uses: actions/upload-artifact@v4
+        with: { name: WiredDisplay-PC, path: pc/WiredDisplay.exe, if-no-files-found: error }
