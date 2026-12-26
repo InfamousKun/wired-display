@@ -204,6 +204,7 @@ func main() {
 	}
 	go http.Serve(ln, a.controlHandler())
 
+	defer startTray(func() { openWindow("http://" + controlAddr) }, cancel)()
 	hideDisplay() // clear a monitor left behind by a crash
 	a.checkSetup()
 	if !background {

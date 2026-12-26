@@ -16,6 +16,9 @@ func TestLayouts(t *testing.T) {
 		"DISPLAY_DEVICEW":   {unsafe.Sizeof(displayDevice{}), 840},
 		"POINTER_INFO":      {unsafe.Sizeof(pointerInfo{}), 96},
 		"POINTER_TYPE_INFO": {unsafe.Sizeof(pointerRecord{}), 152},
+		"WNDCLASSEXW":       {unsafe.Sizeof(wndClass{}), 80},
+		"NOTIFYICONDATAW":   {unsafe.Sizeof(notifyIcon{}), 976},
+		"MSG":               {unsafe.Sizeof(winMsg{}), 48},
 	} {
 		if s[0] != s[1] {
 			t.Errorf("%s is %d, want %d", name, s[0], s[1])

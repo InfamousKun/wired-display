@@ -104,13 +104,37 @@ func encoders() []Encoder {
 	}
 }
 
-var errSlowLink = errors.New("the cable can't keep up")
+var (
+	errSlowLink = errors.New("the cable can't keep up")
+	errNoVideo  = errors.New("no video from the encoder")
+	errBlocked  = errors.New("Windows isn't letting apps capture the screen")
+)
+
+// captureBlocked finds FFmpeg's messages for a screen that Windows took away,
+// as it does for the lock screen and admin prompts.
+func captureBlocked(stderr string) bool {
+	return strings.Contains(stderr, "Desktop duplication access denied") ||
+		strings.Contains(stderr, "AcquireNextFrame failed") ||
+		strings.Contains(stderr, "Failed to capture image")
+}
+
+// encoderFailed decides whether a run without a single frame is the encoder's
+// fault. worked means that this encoder has shown a picture before.
+func encoderFailed(err error, worked bool) bool {
+	if errors.Is(err, errBlocked) {
+		return false
+	}
+	// A sleeping screen sends nothing, whichever encoder is waiting for it.
+	// shortcut: a proven encoder that hangs for good is retried for ever, check the display's power state if that is ever reported
+	return !(worked && errors.Is(err, errNoVideo))
+}
 
 // stream shows the monitor on the iPad until ctx ends, recovering from failures.
 func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 	hz := cl.Hz // never lowered: a late frame is better than half the frames
 	mbps := min(max(cl.W*cl.H*hz/4_000_000, 40), maxRate)
 	first := 0 // encoders before this one have failed in this session
+	empty := 0 // runs in a row that Windows ended before the first frame
 	list := encoders()
 	if i := slices.IndexFunc(list, func(e Encoder) bool { return e.Name == a.lastGood }); i > 0 {
 		list = append([]Encoder{list[i]}, slices.Delete(slices.Clone(list), i, i+1)...)
@@ -143,11 +167,16 @@ func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 		switch {
 		case errors.Is(err, errSlowLink) && mbps > 25:
 			mbps = max(mbps*6/10, 25)
-		case frames == 0:
+		case frames == 0 && encoderFailed(err, enc.Name == a.lastGood):
 			first++
-		default: // lock screen, admin prompt, display change: same settings again
+		default: // lock screen, admin prompt, sleep, display change: same settings again
+			if frames > 0 {
+				empty = 0
+			} else {
+				empty++
+			}
 			a.phase("starting", "Reconnecting the picture", "Windows interrupted the screen. This is normal after a lock or an admin prompt.")
-			pause(ctx, 500*time.Millisecond)
+			pause(ctx, max(500*time.Millisecond, time.Duration(min(empty, 5))*time.Second))
 		}
 	}
 }
@@ -160,7 +189,7 @@ func pause(ctx context.Context, d time.Duration) {
 }
 
 // pump runs one FFmpeg process and forwards its frames.
-func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, sink Sink) (int, error) {
+func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, sink Sink) (shown int, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	args := slices.Concat([]string{"-hide_banner", "-loglevel", "warning", "-nostdin", "-fflags", "nobuffer"},
@@ -183,6 +212,9 @@ func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, si
 		cmd.Wait()
 		if s := errs.String(); s != "" {
 			log.Printf("ffmpeg: %s", s)
+			if shown == 0 && captureBlocked(s) {
+				err = errBlocked
+			}
 		}
 	}()
 
@@ -200,7 +232,7 @@ func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, si
 			f, s, b := frames.Load(), sent.Load(), blocked.Load()
 			if f == 0 {
 				if tick >= 6 {
-					cancel(errors.New("no video from the encoder"))
+					cancel(errNoVideo)
 					return
 				}
 				continue
