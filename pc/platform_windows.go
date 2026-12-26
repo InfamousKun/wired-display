@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -30,9 +32,10 @@ var (
 	dxgi     = syscall.NewLazyDLL("dxgi.dll")
 )
 
-func utf16p(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
-func ptr[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }
-func hideConsole(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func utf16p(s string) *uint16   { p, _ := syscall.UTF16PtrFromString(s); return p }
+func ptr[T any](p *T) uintptr   { return uintptr(unsafe.Pointer(p)) }
+func hideConsole(c *exec.Cmd)   { c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true} }
+func raisePriority(c *exec.Cmd) { c.SysProcAttr.CreationFlags = 0x80 } // high, so games don't starve it
 func programDir(parts ...string) string {
 	return filepath.Join(append([]string{os.Getenv("ProgramFiles")}, parts...)...)
 }
@@ -180,38 +183,59 @@ func currentMode(name string) (m devMode, ok bool) {
 	return m, r != 0
 }
 
+// bestHz picks the fastest rate up to hz, or the slowest one above it.
 func bestHz(name string, w, h, hz int) int {
-	best := 0
+	best, above := 0, 0
 	for _, m := range modes(name) {
-		if int(m.Width) == w && int(m.Height) == h && int(m.Freq) <= hz {
-			best = max(best, int(m.Freq))
+		if f := int(m.Freq); int(m.Width) != w || int(m.Height) != h {
+			continue
+		} else if f <= hz {
+			best = max(best, f)
+		} else if above == 0 || f < above {
+			above = f
 		}
+	}
+	if best == 0 {
+		return above
 	}
 	return best
 }
 
-var resRe = regexp.MustCompile(`(?s)<resolutions>.*?</resolutions>`)
+var (
+	resRe    = regexp.MustCompile(`(?s)<resolutions>.*?</resolutions>`)
+	cursorRe = regexp.MustCompile(`<HardwareCursor>\s*true\s*</HardwareCursor>`)
+)
 
 // addMode writes the iPad's exact size, both ways up, into the driver's settings.
-func addMode(w, h int) (changed bool, err error) {
+func addMode(w, h, hz int) (changed bool, err error) {
 	path := filepath.Join(vddDir, "vdd_settings.xml")
-	b, err := os.ReadFile(path)
+	old, err := os.ReadFile(path)
 	if err != nil {
 		return false, err
 	}
-	entry := func(w, h int) string {
-		return fmt.Sprintf("<resolution><width>%d</width><height>%d</height><refresh_rate>60</refresh_rate></resolution>", w, h)
+	var list strings.Builder
+	for _, s := range [][2]int{{max(w, h), min(w, h)}, {min(w, h), max(w, h)}} {
+		for _, r := range []int{hz, 60} {
+			fmt.Fprintf(&list, "<resolution><width>%d</width><height>%d</height><refresh_rate>%d</refresh_rate></resolution>", s[0], s[1], r)
+		}
 	}
-	a, c := entry(w, h), entry(h, w)
-	if bytes.Contains(b, []byte(a)) && bytes.Contains(b, []byte(c)) {
-		return false, nil
-	}
-	if !resRe.Match(b) {
+	if !resRe.Match(old) {
 		return false, errors.New("the monitor driver's settings file is damaged; remove the driver and run setup again")
 	}
-	b = resRe.ReplaceAllLiteral(b, []byte("<resolutions>"+a+c+"</resolutions>"))
+	b := resRe.ReplaceAllLiteral(old, []byte("<resolutions>"+list.String()+"</resolutions>"))
+	// Draw the cursor into the picture. Otherwise every report from a 1000 Hz
+	// mouse counts as a screen update and floods the encoder.
+	b = cursorRe.ReplaceAllLiteral(b, []byte("<HardwareCursor>false</HardwareCursor>"))
+	if bytes.Equal(b, old) {
+		return false, nil
+	}
+	if backup := path + ".before-wired-display"; !exists(backup) {
+		os.WriteFile(backup, old, 0o644)
+	}
 	return true, os.WriteFile(path, b, 0o644)
 }
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func waitFor(d time.Duration, f func() bool) bool {
 	for end := time.Now().Add(d); ; time.Sleep(150 * time.Millisecond) {
@@ -226,7 +250,7 @@ func waitFor(d time.Duration, f func() bool) bool {
 
 // showDisplay adds the monitor to the desktop at the requested mode.
 func showDisplay(w, h, hz int) (Display, error) {
-	changed, err := addMode(w, h)
+	changed, err := addMode(w, h, hz)
 	if err != nil {
 		return Display{}, err
 	}
@@ -255,6 +279,11 @@ func showDisplay(w, h, hz int) (Display, error) {
 	}
 	best := 0
 	if !waitFor(4*time.Second, func() bool { best = bestHz(name, w, h, hz); return best > 0 }) {
+		seen := map[string]bool{}
+		for _, m := range modes(name) {
+			seen[fmt.Sprintf("%dx%d@%d", m.Width, m.Height, m.Freq)] = true
+		}
+		log.Printf("%s offers %v", name, slices.Sorted(maps.Keys(seen)))
 		return Display{}, fmt.Errorf("Windows doesn't offer %d × %d on the new monitor", w, h)
 	}
 	cur, ok := currentMode(name)
@@ -271,6 +300,7 @@ func showDisplay(w, h, hz int) (Display, error) {
 		return Display{}, errors.New("the graphics driver hasn't picked up the new monitor yet")
 	}
 	d.Hz = best
+	log.Printf("monitor %+v", d)
 	return d, nil
 }
 

@@ -183,7 +183,7 @@ func main() {
 	}
 	if err := os.MkdirAll(dataDir(), 0o755); err == nil {
 		if f, err := os.Create(filepath.Join(dataDir(), "wired-display.log")); err == nil {
-			log.SetOutput(io.MultiWriter(os.Stderr, f))
+			log.SetOutput(io.MultiWriter(f, os.Stderr))
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())

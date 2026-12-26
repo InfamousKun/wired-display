@@ -47,11 +47,25 @@ func grab(d Display, hz int, tail string) []string {
 		"-filter_complex", fmt.Sprintf("ddagrab=output_idx=%d:framerate=%d:draw_mouse=1%s[v]", d.Output, hz, tail), "-map", "[v]"}
 }
 
+// live captures a frame when the screen changes, not on a timer: Windows' sleep
+// is too coarse for 120 Hz. FFmpeg still paces to its nominal rate, so that is
+// set higher than the screen can reach and the bitrate is scaled to match.
+const nominal = 4
+
+func live(d Display, hz int, tail string) []string {
+	return grab(d, hz*nominal, ":dup_frames=0"+tail)
+}
+
 const toCPU = ",hwdownload,format=bgra,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
 
 func hw(name string, hevc bool, tail string, opts ...string) Encoder {
 	return Encoder{name, hevc, func(d Display, hz, mbps int) []string {
-		return slices.Concat(grab(d, hz, tail), []string{"-c:v", strings.Fields(name)[0]}, opts, rate(mbps, hz))
+		r := []string{"-b:v", fmt.Sprintf("%dM", mbps*nominal), "-maxrate", fmt.Sprintf("%dM", mbps*nominal),
+			"-bufsize", fmt.Sprintf("%dk", mbps*4000/hz), "-g", fmt.Sprint(hz * 2), "-bf", "0"}
+		if hevc { // state the real level, not the one for the nominal rate
+			r = append(r, "-bsf:v", "hevc_metadata=level=5.1")
+		}
+		return slices.Concat(live(d, hz, tail), []string{"-c:v", strings.Fields(name)[0]}, opts, r)
 	}}
 }
 
@@ -90,14 +104,11 @@ func encoders() []Encoder {
 	}
 }
 
-var (
-	errSlowLink = errors.New("the cable can't keep up")
-	errSlowPC   = errors.New("the encoder can't keep up")
-)
+var errSlowLink = errors.New("the cable can't keep up")
 
 // stream shows the monitor on the iPad until ctx ends, recovering from failures.
 func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
-	hz := cl.Hz
+	hz := cl.Hz // never lowered: a late frame is better than half the frames
 	mbps := min(max(cl.W*cl.H*hz/4_000_000, 40), maxRate)
 	first := 0 // encoders before this one have failed in this session
 	list := encoders()
@@ -113,7 +124,6 @@ func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 			continue
 		}
 		touch.target(d)
-		hz = min(hz, d.Hz)
 		for first < len(list) && list[first].HEVC && !cl.HEVC {
 			first++
 		}
@@ -124,7 +134,7 @@ func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 			continue
 		}
 		enc := list[first]
-		frames, err := a.pump(ctx, enc, d, hz, mbps, sink)
+		frames, err := a.pump(ctx, enc, d, min(hz, d.Hz), mbps, sink)
 		touch.releaseAll()
 		if ctx.Err() != nil {
 			return
@@ -133,10 +143,6 @@ func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 		switch {
 		case errors.Is(err, errSlowLink) && mbps > 25:
 			mbps = max(mbps*6/10, 25)
-		case errors.Is(err, errSlowPC) && hz > 60:
-			hz = 60
-		case errors.Is(err, errSlowPC) && hz > 30:
-			hz = 30
 		case frames == 0:
 			first++
 		default: // lock screen, admin prompt, display change: same settings again
@@ -162,6 +168,7 @@ func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, si
 	log.Printf("%s: %v", enc.Name, args)
 	cmd := exec.CommandContext(ctx, ffmpegPath(), args...)
 	hideConsole(cmd)
+	raisePriority(cmd)
 	var errs tail
 	cmd.Stderr = &errs
 	out, err := cmd.StdoutPipe()
@@ -182,43 +189,34 @@ func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, si
 	var frames, sent, blocked atomic.Int64
 	go func() {
 		const every = 2 * time.Second
-		slow, idle := 0, 0
+		slow := 0
 		var lf, ls, lb int64
-		for tick := 0; ; tick++ {
+		for tick := 1; ; tick++ {
 			select {
 			case <-ctx.Done():
 				return
 			case <-time.After(every):
 			}
 			f, s, b := frames.Load(), sent.Load(), blocked.Load()
-			fps := float64(f-lf) / every.Seconds()
-			wait := time.Duration(b - lb)
-			if f == lf {
-				idle++
-			} else {
-				idle = 0
-				a.update(func(st *Status) { st.FPS, st.Mbps = fps, float64(s-ls)*8/1e6/every.Seconds() })
-			}
-			lf, ls, lb = f, s, b
-			// The first frame can take a while; after that, silence means a stall.
-			if idle >= 6 || (f > 0 && idle >= 2) {
-				cancel(errors.New("no video for too long"))
-				return
-			}
-			if tick < 2 || f == 0 {
+			if f == 0 {
+				if tick >= 6 {
+					cancel(errors.New("no video from the encoder"))
+					return
+				}
 				continue
 			}
-			if fps < 0.8*float64(expected(enc, hz)) {
+			// A still screen sends nothing, so few frames is not a fault.
+			a.update(func(st *Status) {
+				st.FPS, st.Mbps = float64(f-lf)/every.Seconds(), float64(s-ls)*8/1e6/every.Seconds()
+			})
+			if time.Duration(b-lb) > every/2 {
 				slow++
 			} else {
 				slow = 0
 			}
-			if slow >= 3 {
-				if wait > every*3/10 {
-					cancel(errSlowLink)
-				} else {
-					cancel(errSlowPC)
-				}
+			lf, ls, lb = f, s, b
+			if slow >= 2 {
+				cancel(errSlowLink)
 				return
 			}
 		}

@@ -44,6 +44,7 @@ func platformStart() bool           { return false }
 func openWindow(string)             {}
 func startAppleService()            {}
 func hideConsole(*exec.Cmd)         {}
+func raisePriority(*exec.Cmd)       {}
 func dataDir() string               { return os.TempDir() }
 func ffmpegPath() string            { return "ffmpeg" }
 func driverInstalled() bool         { return true }

@@ -58,14 +58,14 @@ func TestSettingsFile(t *testing.T) {
 	os.MkdirAll(vddDir, 0o755)
 	p := filepath.Join(vddDir, "vdd_settings.xml")
 	os.WriteFile(p, b, 0o644)
-	if ch, err := addMode(2752, 2064); !ch || err != nil {
+	if ch, err := addMode(2752, 2064, 120); !ch || err != nil {
 		t.Fatal(ch, err)
 	}
-	if ch, _ := addMode(2064, 2752); ch {
+	if ch, _ := addMode(2064, 2752, 120); ch {
 		t.Fatal("the rotated size should already be there")
 	}
 	b, _ = os.ReadFile(p)
-	if !strings.Contains(string(b), "<width>2752</width>") || strings.Count(string(b), "<resolution>") != 2 || !strings.Contains(string(b), "g_refresh_rate>120<") {
+	if !strings.Contains(string(b), "<width>2752</width>") || strings.Contains(string(b), "<HardwareCursor>true") || strings.Count(string(b), "<resolution>") != 4 || !strings.Contains(string(b), "g_refresh_rate>120<") {
 		t.Fatalf("%s", b)
 	}
 }
