@@ -76,5 +76,6 @@ GitHub's macOS runners can compile the app with `swiftc` and no Xcode project. [
 - The PC app runs as administrator, because it adds a monitor and sends input. Its files live in Program Files, where other programs can't swap them.
 - Setup checks the SHA-256 of the monitor driver and its installer. FFmpeg comes from a rolling release over HTTPS, so it has no fixed checksum.
 - Setup trusts the driver publisher's certificate (SignPath Foundation) for drivers on that PC. **Remove monitor driver** takes it out again.
+- **Start with Windows** uses a scheduled task with administrator rights, so there is no prompt at sign-in. It runs a copy in Program Files, because a program that could replace the original would gain those rights.
 - The status page answers only on `127.0.0.1` and refuses requests from other websites.
 - The web version listens only on the iPad's USB network link.
