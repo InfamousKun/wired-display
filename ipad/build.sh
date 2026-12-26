@@ -1,0 +1,13 @@
+#!/bin/sh
+# Builds an unsigned WiredDisplay.ipa. Needs a Mac with Xcode; GitHub Actions has one.
+set -eu
+cd "$(dirname "$0")"
+rm -rf build && mkdir -p build/Payload/WiredDisplay.app
+app=build/Payload/WiredDisplay.app
+xcrun -sdk iphoneos swiftc -O -swift-version 5 -parse-as-library -module-name WiredDisplay \
+  -target arm64-apple-ios15.0 -Xlinker -headerpad -Xlinker 0x4000 \
+  App.swift Link.swift ScreenView.swift -o "$app/WiredDisplay"
+cp Icon*.png "$app/"
+plutil -convert binary1 -o "$app/Info.plist" Info.plist
+(cd build && zip -qry ../WiredDisplay.ipa Payload)
+echo "Built ipad/WiredDisplay.ipa"
