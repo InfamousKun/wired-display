@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -80,6 +81,133 @@ func openWindow(url string) {
 		}
 	}
 	shell32.NewProc("ShellExecuteW").Call(0, ptr(utf16p("open")), ptr(utf16p(url)), 0, 0, 1)
+}
+
+// --- Tray icon --------------------------------------------------------------
+
+type wndClass struct {
+	Size, Style                  uint32
+	Proc                         uintptr
+	ClsExtra, WndExtra           int32
+	Instance, Icon, Cursor, Back uintptr
+	Menu, Name                   *uint16
+	IconSm                       uintptr
+}
+
+type notifyIcon struct {
+	Size             uint32
+	Window           uintptr
+	ID, Flags, Msg   uint32
+	Icon             uintptr
+	Tip              [128]uint16
+	State, StateMask uint32
+	Info             [256]uint16
+	Version          uint32
+	InfoTitle        [64]uint16
+	InfoFlags        uint32
+	GUID             syscall.GUID
+	BalloonIcon      uintptr
+}
+
+type winMsg struct {
+	Window         uintptr
+	Msg            uint32
+	WParam, LParam uintptr
+	Time           uint32
+	X, Y           int32
+	_              uint32
+}
+
+// startTray shows the icon beside the clock. The function it returns takes the
+// icon away again; Windows would otherwise leave it there after the app exits.
+func startTray(open, quit func()) (remove func()) {
+	var nid notifyIcon
+	notify := func(action uintptr) bool {
+		r, _, _ := shell32.NewProc("Shell_NotifyIconW").Call(action, uintptr(unsafe.Pointer(&nid)))
+		return r != 0
+	}
+	const add, del, clicked = 0, 2, 0x8001
+	ready := make(chan bool)
+	go func() {
+		runtime.LockOSThread() // a window belongs to the thread that made it
+		// Explorer sends this when the taskbar appears, at sign-in or after a crash.
+		taskbar, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(utf16p("TaskbarCreated"))))
+		inst, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
+		defProc := user32.NewProc("DefWindowProcW")
+		wc := wndClass{Instance: inst, Name: utf16p("WiredDisplayTray")}
+		wc.Size = uint32(unsafe.Sizeof(wc))
+		wc.Proc = syscall.NewCallback(func(w, msg, wp, lp uintptr) uintptr {
+			switch {
+			case msg == clicked && lp == 0x202: // left button up
+				go open()
+			case msg == clicked && lp == 0x205: // right button up
+				switch trayMenu(w) {
+				case menuOpen:
+					go open()
+				case menuQuit:
+					quit()
+				}
+			case msg == taskbar && taskbar != 0:
+				notify(add)
+			default:
+				r, _, _ := defProc.Call(w, msg, wp, lp)
+				return r
+			}
+			return 0
+		})
+		user32.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&wc)))
+		// Never shown. A message-only window would not hear about the taskbar.
+		w, _, err := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(wc.Name)), uintptr(unsafe.Pointer(wc.Name)), 0, 0, 0, 0, 0, 0, 0, inst, 0)
+		if w == 0 {
+			log.Printf("tray icon: %v", err)
+			ready <- false
+			return
+		}
+		// Explorer has fewer rights than this app, so its message must be let in.
+		user32.NewProc("ChangeWindowMessageFilterEx").Call(w, taskbar, 1, 0)
+
+		metric := func(n uintptr) uintptr { r, _, _ := user32.NewProc("GetSystemMetrics").Call(n); return r }
+		icon, _, _ := user32.NewProc("LoadImageW").Call(inst, 1, 1, metric(49), metric(50), 0) // icon 1 in app.rc
+		nid = notifyIcon{Window: w, ID: 1, Flags: 1 | 2 | 4, Msg: clicked, Icon: icon}
+		nid.Size = uint32(unsafe.Sizeof(nid))
+		copy(nid.Tip[:], syscall.StringToUTF16("Wired Display"))
+		if !notify(add) {
+			log.Print("tray icon: waiting for the taskbar")
+		}
+		ready <- true
+
+		get, dispatch := user32.NewProc("GetMessageW"), user32.NewProc("DispatchMessageW")
+		for {
+			var m winMsg
+			if r, _, _ := get.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0); int32(r) <= 0 {
+				return
+			}
+			dispatch.Call(uintptr(unsafe.Pointer(&m)))
+		}
+	}()
+	if !<-ready {
+		return func() {}
+	}
+	return func() { notify(del) }
+}
+
+const menuOpen, menuQuit = 1, 2
+
+// trayMenu shows the menu at the mouse and returns the choice, or 0.
+func trayMenu(w uintptr) uintptr {
+	menu, _, _ := user32.NewProc("CreatePopupMenu").Call()
+	defer user32.NewProc("DestroyMenu").Call(menu)
+	item := user32.NewProc("AppendMenuW")
+	item.Call(menu, 0, menuOpen, uintptr(unsafe.Pointer(utf16p("Open Wired Display"))))
+	item.Call(menu, 0x800, 0, 0) // separator
+	item.Call(menu, 0, menuQuit, uintptr(unsafe.Pointer(utf16p("Quit"))))
+	var at struct{ X, Y int32 }
+	user32.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&at)))
+	// Without these two extra calls the menu stays open when you click elsewhere.
+	user32.NewProc("SetForegroundWindow").Call(w)
+	choice, _, _ := user32.NewProc("TrackPopupMenu").Call(menu, 0x100|0x80|0x2, uintptr(at.X), uintptr(at.Y), 0, w, 0)
+	user32.NewProc("PostMessageW").Call(w, 0, 0, 0)
+	return choice
 }
 
 func startAppleService() {

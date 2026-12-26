@@ -42,6 +42,7 @@ func hideDisplay()                  {}
 func releaseTouch()                 {}
 func platformStart() bool           { return false }
 func openWindow(string)             {}
+func startTray(_, _ func()) func()  { return func() {} }
 func startAppleService()            {}
 func hideConsole(*exec.Cmd)         {}
 func raisePriority(*exec.Cmd)       {}
