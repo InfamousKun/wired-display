@@ -17,6 +17,7 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable. It i
 - **Hardware video.** Uses HEVC or H.264 on NVIDIA, AMD or Intel graphics, with a processor fallback.
 - **Touch and Apple Pencil.** Fingers act as Windows touch. The Pencil acts as a pen with pressure and tilt.
 - **Cable only.** The iPad app accepts connections only from the USB cable.
+- **Starts with Windows**, if you want. It waits quietly and connects when the iPad app opens.
 - **Recovers by itself** after unplugging, rotating, locking or an admin prompt.
 
 <p align="center"><img src="docs/images/status.png" width="400" alt="The PC window showing a live connection at 2388 by 1668 and 120 Hz"></p>
@@ -58,6 +59,12 @@ With a free Apple ID, you need to repeat step 2 every 7 days. That is Apple's li
 
 Plug in the cable, open Wired Display on both devices, and the iPad becomes a monitor. Drag it into place in **Windows Settings > System > Display**.
 
+### 4. Make it automatic (optional)
+
+**On the PC,** tick **Start with Windows** in the app's window. From the next sign-in it runs without a window or a permission prompt. Open `WiredDisplay.exe` whenever you want to see the window.
+
+**On the iPad,** Apple doesn't let apps open themselves, but Shortcuts can do it. Create a personal automation with the **Charger** trigger set to **Is Connected**, let it run without asking, and add the action **Open App > Wired Display**. It also opens the app when you plug in a normal charger.
+
 ## What has been tested
 
 | Setup | Result |
@@ -88,7 +95,7 @@ It has more delay than the app. While the hotspot is on, the PC may use the iPad
 
 ## Uninstall
 
-1. In the PC window, click **Remove monitor driver**, then **Quit**.
+1. In the PC window, untick **Start with Windows**, click **Remove monitor driver**, then **Quit**. Close the iPad app first.
 2. Delete `C:\Program Files\Wired Display` and `C:\VirtualDisplayDriver`.
 
 If you used Virtual Display Driver before, your old settings are saved next to the current ones as `vdd_settings.xml.before-wired-display`.

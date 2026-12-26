@@ -42,6 +42,7 @@ cd pc && SIM_IP=127.0.0.1 go run .
 | `pc/stream.go` | Capture, encoders, recovery |
 | `pc/touch.go` | Touch and Pencil |
 | `pc/platform_windows.go` | Everything specific to Windows, including setup |
+| `pc/app.rc` | Icon and version of the PC app |
 | `ipad/` | The iPad app |
 
 ## Pull requests

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (26 December 2026)
+
+- Start with Windows: runs in the background after sign-in and connects when the iPad app opens
+- App icon and version details on `WiredDisplay.exe`
+- A second copy no longer clears the log
+
 ## 1.0.0 (26 December 2026)
 
 First public release.
