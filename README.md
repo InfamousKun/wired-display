@@ -61,7 +61,7 @@ Plug in the cable, open Wired Display on both devices, and the iPad becomes a mo
 
 ### 4. Make it automatic (optional)
 
-**On the PC,** tick **Start with Windows** in the app's window. From the next sign-in it runs without a window or a permission prompt. Open `WiredDisplay.exe` whenever you want to see the window.
+**On the PC,** tick **Start with Windows** in the app's window. From the next sign-in it runs without a window or a permission prompt. Click its icon beside the clock whenever you want to see the window, or right-click the icon to quit. Windows may keep the icon under the **^** arrow.
 
 **On the iPad,** Apple doesn't let apps open themselves, but Shortcuts can do it. Create a personal automation with the **Charger** trigger set to **Is Connected**, let it run without asking, and add the action **Open App > Wired Display**. It also opens the app when you plug in a normal charger.
 
