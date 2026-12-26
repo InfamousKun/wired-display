@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Tray icon: click it to open the window, right-click it to quit
+- New app icon
 - Keeps the same encoder after a lock, an admin prompt or sleep, instead of dropping to a slower one
 
 ## 1.1.0 (26 December 2026)
