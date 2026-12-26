@@ -55,7 +55,7 @@ function show(s){
   if(s.phase!=='installing')$('install').disabled=false;
   $('remove').hidden=!s.driver||s.phase==='live'||s.phase==='starting';
   const rows=s.phase==='live'
-    ?[['Resolution',s.resolution],['Refresh rate',s.hz+' Hz'],['Arriving now',Math.round(s.fps)+' frames/s, '+s.mbps.toFixed(0)+' Mb/s'],['Video',s.codec]]
+    ?[['Resolution',s.resolution],['Refresh rate',s.hz+' Hz'],['Screen updates now',Math.round(s.fps)+' frames/s, '+s.mbps.toFixed(0)+' Mb/s'],['Video',s.codec]]
     :s.webUrl?[['Web version, open in Safari on the iPad',s.webUrl]]:[];
   $('facts').hidden=!rows.length;
   $('facts').replaceChildren(...rows.map(([k,v])=>{const d=document.createElement('div'),a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v;d.append(a,b);return d}));
