@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wired Display</title>
+<link rel="icon" href="/icon.png">
 <style>
 :root{color-scheme:light dark;--bg:#eef0ee;--panel:#fff;--ink:#17211c;--soft:#5a6a62;--line:#c9d1cc;--on:#0b7a4b;--bad:#b3372a}
 @media(prefers-color-scheme:dark){:root{--bg:#121815;--panel:#1b2420;--ink:#e8efeb;--soft:#9bada4;--line:#36443d;--on:#46cf8f;--bad:#ff8f7f}}
@@ -26,6 +27,9 @@ button:disabled{opacity:.5;cursor:default}
 dl{margin:22px 0 0;border-top:1px solid var(--line)}
 dl div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)}
 dt{color:var(--soft)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;user-select:text}
+label{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:18px 0 0;cursor:pointer}
+label small{display:block;color:var(--soft);font-size:13px}
+input{width:20px;height:20px;accent-color:var(--on);flex:none}
 footer{margin-top:auto;padding-top:24px;display:flex;gap:10px;flex-wrap:wrap}
 #quit{margin-left:auto}
 [hidden]{display:none!important}
@@ -35,11 +39,15 @@ footer{margin-top:auto;padding-top:24px;display:flex;gap:10px;flex-wrap:wrap}
 <main aria-live="polite"><h1 id="msg">Starting</h1><p id="help"></p></main>
 <button id="install" hidden>Set up this PC</button>
 <dl id="facts"></dl>
+<label id="auto" hidden><span>Start with Windows<small>Runs quietly and connects when the iPad app is open</small></span><input type="checkbox" id="boot"></label>
 <footer><button id="log">Show log</button><button id="remove" hidden>Remove monitor driver</button><button id="quit">Quit</button></footer>
 <script>
 const $=id=>document.getElementById(id);let closed=false;
 const post=p=>fetch(p,{method:'POST'});
 $('install').onclick=()=>{$('install').disabled=true;post('/install')};
+$('boot').onchange=async()=>{const b=$('boot');b.disabled=true;
+  const r=await post('/autostart?on='+(b.checked?1:0)).catch(e=>({ok:false,text:()=>String(e)}));
+  if(!r.ok){b.checked=!b.checked;alert(await r.text())}b.disabled=false};
 $('log').onclick=()=>open('/log');
 $('quit').onclick=async()=>{closed=true;try{await post('/quit')}catch{}show({phase:'closed',message:'Wired Display is closed',help:'You can close this window. Open the app again to reconnect.'});window.close()};
 $('remove').onclick=async()=>{
@@ -53,6 +61,8 @@ function show(s){
   const need=s.phase!=='closed'&&(!s.driver||!s.encoder);
   $('install').hidden=!need||s.phase==='installing';
   if(s.phase!=='installing')$('install').disabled=false;
+  $('auto').hidden=need||s.phase==='closed'||s.phase==='installing';
+  if(!$('boot').disabled)$('boot').checked=!!s.autostart;
   $('remove').hidden=!s.driver||s.phase==='live'||s.phase==='starting';
   const rows=s.phase==='live'
     ?[['Resolution',s.resolution],['Refresh rate',s.hz+' Hz'],['Screen updates now',Math.round(s.fps)+' frames/s, '+s.mbps.toFixed(0)+' Mb/s'],['Video',s.codec]]
