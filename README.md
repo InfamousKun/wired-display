@@ -112,6 +112,10 @@ Setup downloads these projects from their own releases:
 - [nefcon](https://github.com/nefarius/nefcon) (MIT) installs the driver.
 - [FFmpeg](https://ffmpeg.org) (GPL build by [BtbN](https://github.com/BtbN/FFmpeg-Builds)) captures and encodes the screen.
 
+## Support
+
+[Support me on Ko-fi](https://ko-fi.com/infamouskun)
+
 ## License
 
 [MIT](LICENSE). This is an independent project, not affiliated with or endorsed by Apple or Microsoft.
