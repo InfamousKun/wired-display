@@ -10,4 +10,4 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could Wired Display help?
+      label: How could Relay Display help?

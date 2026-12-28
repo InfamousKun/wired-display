@@ -137,7 +137,7 @@ final class Link {
         parameters.serviceClass = .interactiveVideo
         parameters.prohibitedInterfaceTypes = [.cellular]
         guard let listener = try? NWListener(using: parameters, on: 7348) else { return retryWiFi() }
-        listener.service = NWListener.Service(type: "_wireddisplay._tcp") // how the PC finds this iPad
+        listener.service = NWListener.Service(type: "_relaydisplay._tcp") // how the PC finds this iPad
         listener.newConnectionHandler = { [weak self] in self?.acceptWiFi($0) }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard case .failed = state, let self, let listener else { return }

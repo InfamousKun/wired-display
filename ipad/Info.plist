@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleDisplayName</key><string>Wired Display</string>
-	<key>CFBundleExecutable</key><string>WiredDisplay</string>
-	<key>CFBundleIdentifier</key><string>com.infamouskun.wireddisplay</string>
+	<key>CFBundleDisplayName</key><string>Relay Display</string>
+	<key>CFBundleExecutable</key><string>RelayDisplay</string>
+	<key>CFBundleIdentifier</key><string>com.infamouskun.relaydisplay</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>WiredDisplay</string>
+	<key>CFBundleName</key><string>RelayDisplay</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.0</string>
 	<key>CFBundleVersion</key><string>1</string>
@@ -20,7 +20,7 @@
 		</dict>
 	</dict>
 	<key>LSRequiresIPhoneOS</key><true/>
-	<key>NSBonjourServices</key><array><string>_wireddisplay._tcp</string></array>
+	<key>NSBonjourServices</key><array><string>_relaydisplay._tcp</string></array>
 	<key>NSLocalNetworkUsageDescription</key><string>Lets your PC find this iPad and use it as a monitor over Wi-Fi.</string>
 	<key>MinimumOSVersion</key><string>15.0</string>
 	<key>UIDeviceFamily</key><array><integer>2</integer></array>

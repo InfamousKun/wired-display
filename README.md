@@ -1,14 +1,12 @@
-![Wired Display: your iPad as a real Windows monitor](docs/images/banner.png)
+# Relay Display
 
-[![Build](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml/badge.svg)](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/InfamousKun/wired-display)](https://github.com/InfamousKun/wired-display/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-0b7a4b)](LICENSE)
+Relay Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi. It is free, open source, and never sends your screen over the internet.
 
-Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi. It is free, open source, and never sends your screen over the internet.
+It is a separate app based on [Wired Display](https://github.com/InfamousKun/IPad-as-second-monitor), which works by cable only. You can install both, but run only one at a time on the PC, because they share the same virtual monitor.
 
 **Created by [infamouskun](https://linktr.ee/infamouskun)**
 
-**[Download](https://github.com/InfamousKun/wired-display/releases/latest)** · [Install](#install) · [Troubleshooting](docs/troubleshooting.md) · [How it works](docs/how-it-works.md)
+**[Download](https://github.com/InfamousKun/IPad-as-second-monitor/actions/workflows/build.yml?query=branch%3Awireless)** · [Install](#install) · [Troubleshooting](docs/troubleshooting.md) · [How it works](docs/how-it-works.md)
 
 ## Features
 
@@ -20,7 +18,6 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi
 - **Starts with Windows**, if you want. It waits quietly and connects when the iPad app opens.
 - **Recovers by itself** after unplugging, rotating, locking or an admin prompt.
 
-<p align="center"><img src="docs/images/status.png" width="400" alt="The PC window showing a live connection at 2388 by 1668 and 120 Hz"></p>
 
 ## Requirements
 
@@ -37,7 +34,7 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi
 ### 1. PC
 
 1. Install [iTunes from Apple](https://www.apple.com/itunes/download/win64), not the Microsoft Store version.
-2. Download `WiredDisplay.exe` from the [latest release](https://github.com/InfamousKun/wired-display/releases/latest) and open it. Choose **Yes** when Windows asks for permission.
+2. Download `RelayDisplay.exe` from the [latest build](https://github.com/InfamousKun/IPad-as-second-monitor/actions/workflows/build.yml?query=branch%3Awireless) (sign in to GitHub, open the newest run and scroll to **Artifacts**) and open it. Choose **Yes** when Windows asks for permission.
 3. Click **Set up this PC**. This downloads about 200 MB once.
 
 > [!NOTE]
@@ -47,7 +44,7 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi
 
 The iPad app isn't on the App Store, so you install it over the cable with your own Apple ID.
 
-1. Download `WiredDisplay.ipa` from the [latest release](https://github.com/InfamousKun/wired-display/releases/latest).
+1. Download `RelayDisplay.ipa` from the [latest build](https://github.com/InfamousKun/IPad-as-second-monitor/actions/workflows/build.yml?query=branch%3Awireless) (sign in to GitHub, open the newest run and scroll to **Artifacts**).
 2. Open it in [Sideloadly](https://sideloadly.io), enter your Apple ID and click **Start**.
 3. On the iPad, trust your Apple ID in **Settings > General > VPN & Device Management**.
 4. Turn on **Settings > Privacy & Security > Developer Mode** and let the iPad restart.
@@ -58,7 +55,7 @@ With a free Apple ID, you need to repeat step 2 every 7 days. That is Apple's li
 
 ### 3. Connect
 
-Plug in the cable, open Wired Display on both devices, and the iPad becomes a monitor. Drag it into place in **Windows Settings > System > Display**.
+Plug in the cable, open Relay Display on both devices, and the iPad becomes a monitor. Drag it into place in **Windows Settings > System > Display**.
 
 ### 4. Go wireless (optional)
 
@@ -72,18 +69,18 @@ The PC window shows which connection is in use and its delay. The cable always h
 
 **On the PC,** tick **Start with Windows** in the app's window. From the next sign-in it runs without a window or a permission prompt. Click its icon beside the clock whenever you want to see the window, or right-click the icon to quit. Windows may keep the icon under the **^** arrow.
 
-**On the iPad,** Apple doesn't let apps open themselves, but Shortcuts can do it. Create a personal automation with the **Charger** trigger set to **Is Connected**, let it run without asking, and add the action **Open App > Wired Display**. It also opens the app when you plug in a normal charger.
+**On the iPad,** Apple doesn't let apps open themselves, but Shortcuts can do it. Create a personal automation with the **Charger** trigger set to **Is Connected**, let it run without asking, and add the action **Open App > Relay Display**. It also opens the app when you plug in a normal charger.
 
 ## What has been tested
 
 | Setup | Result |
 |---|---|
-| iPad Pro 11-inch (2018), iPadOS 26.6.2, RTX 4070 laptop | Connects at 2388 × 1668 and 120 Hz with HEVC |
+| Cable, in Wired Display: iPad Pro 11-inch (2018), iPadOS 26.6.2, RTX 4070 laptop | Connects at 2388 × 1668 and 120 Hz with HEVC |
 | Wi-Fi | Not tested on real hardware yet |
 | AMD and Intel graphics | Not tested on real hardware yet |
 | Web version | Tested in a desktop browser only |
 
-Tried another setup? Please [report it](https://github.com/InfamousKun/wired-display/issues/new?template=device_report.yml), even if it just worked.
+Tried another setup? Please [report it](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=device_report.yml), even if it just worked.
 
 ## Limits
 
@@ -106,7 +103,7 @@ It has more delay than the app. While the hotspot is on, the PC may use the iPad
 ## Uninstall
 
 1. In the PC window, untick **Start with Windows**, click **Remove monitor driver**, then **Quit**. Close the iPad app first.
-2. Delete `C:\Program Files\Wired Display` and `C:\VirtualDisplayDriver`.
+2. Delete `C:\Program Files\Relay Display` and `C:\VirtualDisplayDriver`.
 
 If you used Virtual Display Driver before, your old settings are saved next to the current ones as `vdd_settings.xml.before-wired-display`.
 

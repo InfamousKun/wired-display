@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -128,7 +130,7 @@ func TestMeasure(t *testing.T) {
 }
 
 func TestBonjourAnswer(t *testing.T) {
-	name := "\x0d_wireddisplay\x04_tcp\x05local\x00"
+	name := "\x0d_relaydisplay\x04_tcp\x05local\x00"
 	for _, tc := range []struct {
 		packet string
 		want   bool
@@ -141,5 +143,17 @@ func TestBonjourAnswer(t *testing.T) {
 		if got := isAnswer([]byte(tc.packet), bonjourName[0]); got != tc.want {
 			t.Errorf("%q: got %v", tc.packet, got)
 		}
+	}
+}
+
+func TestOwnWindow(t *testing.T) {
+	own := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { servePage(w, "ui/control.html") }))
+	defer own.Close()
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte("<title>Wired Display</title>"))
+	}))
+	defer other.Close()
+	if !ownWindow(own.URL) || ownWindow(other.URL) {
+		t.Fatal("can't tell the two apps apart")
 	}
 }

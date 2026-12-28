@@ -1,7 +1,8 @@
-// Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi.
+// Relay Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,7 +125,7 @@ func (a *App) claim(parent context.Context, who string) (context.Context, func()
 			}
 		})
 		a.mu.Unlock()
-		a.phase("waiting", "Waiting for your iPad", "Open Wired Display on the iPad.")
+		a.phase("waiting", "Waiting for your iPad", "Open Relay Display on the iPad.")
 		a.sess.Unlock()
 	}, nil
 }
@@ -167,7 +168,7 @@ func (a *App) tryDevice(ctx context.Context) error {
 	if err != nil {
 		msg, help = "An iPad on Wi-Fi didn't accept the connection", "Connect the cable once to pair it with this PC."
 	} else if pairedKey() != nil {
-		help += " Or open Wired Display on the iPad while it is on the same Wi-Fi as this PC."
+		help += " Or open Relay Display on the iPad while it is on the same Wi-Fi as this PC."
 	}
 	a.idle(msg, help)
 	return nil
@@ -191,7 +192,7 @@ func (a *App) dialCable() (conn net.Conn, d Device, msg, help string) {
 			return conn, d, "", ""
 		}
 		if errors.Is(err, errRefused) {
-			msg, help = "iPad found", "Open Wired Display on the iPad and unlock it."
+			msg, help = "iPad found", "Open Relay Display on the iPad and unlock it."
 		} else {
 			msg, help = "iPad found, but it isn't answering", "Unlock the iPad, tap Trust if asked, then plug it in again."
 		}
@@ -210,8 +211,13 @@ func main() {
 
 	ln, err := net.Listen("tcp", controlAddr)
 	if err != nil {
-		if !background {
+		if background {
+			return
+		}
+		if ownWindow("http://" + controlAddr) {
 			openWindow("http://" + controlAddr) // another copy owns the port
+		} else {
+			fatalBox("Quit Wired Display first: right-click its icon beside the clock and choose Quit. Both apps use the same virtual monitor, so only one can run at a time.")
 		}
 		return
 	}
@@ -250,6 +256,19 @@ func main() {
 	hideDisplay()
 	releaseTouch()
 	time.Sleep(200 * time.Millisecond) // let the window receive its last reply
+}
+
+// ownWindow tells this app's window from the one of Wired Display, which it is
+// based on and shares its port with.
+func ownWindow(url string) bool {
+	c := http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get(url)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	return bytes.Contains(b, []byte("<title>Relay Display</title>"))
 }
 
 func (a *App) checkSetup() {

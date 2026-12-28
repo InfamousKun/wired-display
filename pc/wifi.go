@@ -232,7 +232,7 @@ var findPads = func() []string {
 	return found
 }
 
-var bonjourName = []string{"_wireddisplay", "_tcp", "local"}
+var bonjourName = []string{"_relaydisplay", "_tcp", "local"}
 
 // askNetwork sends one Bonjour question and returns who answered first.
 // The port is fixed, so the sender's address is all that is needed. A false

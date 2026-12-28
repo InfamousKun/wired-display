@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, wireless]
   pull_request:
   workflow_dispatch:
   release:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: sh ipad/build.sh
       - uses: actions/upload-artifact@v7
-        with: { name: WiredDisplay-iPad, path: ipad/WiredDisplay.ipa, if-no-files-found: error }
+        with: { name: RelayDisplay-iPad, path: ipad/RelayDisplay.ipa, if-no-files-found: error }
   pc:
     runs-on: windows-latest
     defaults: { run: { working-directory: pc } }
@@ -33,9 +33,9 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: pc/go.mod, cache: false }
       - run: go vet . && go test .
-      - run: go build -trimpath -ldflags "-s -w -H windowsgui" -o WiredDisplay.exe .
+      - run: go build -trimpath -ldflags "-s -w -H windowsgui" -o RelayDisplay.exe .
       - uses: actions/upload-artifact@v7
-        with: { name: WiredDisplay-PC, path: pc/WiredDisplay.exe, if-no-files-found: error }
+        with: { name: RelayDisplay-PC, path: pc/RelayDisplay.exe, if-no-files-found: error }
   release:
     if: github.event_name == 'release'
     needs: [test, ipad, pc]
@@ -46,8 +46,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { merge-multiple: true }
       - run: |
-          sha256sum WiredDisplay.exe WiredDisplay.ipa > SHA256SUMS.txt
-          gh release upload "$TAG" WiredDisplay.exe WiredDisplay.ipa SHA256SUMS.txt --clobber
+          sha256sum RelayDisplay.exe RelayDisplay.ipa > SHA256SUMS.txt
+          gh release upload "$TAG" RelayDisplay.exe RelayDisplay.ipa SHA256SUMS.txt --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

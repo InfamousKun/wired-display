@@ -57,6 +57,8 @@ func usbNetworkIP() string          { return os.Getenv("SIM_IP") }
 
 func adminOnly(string) error { return nil }
 
+func fatalBox(msg string) { fmt.Fprintln(os.Stderr, msg) }
+
 func favourWiFi(*net.TCPConn) func() { return func() {} }
 
 var simAutostart bool

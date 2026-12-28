@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Please check [Troubleshooting](https://github.com/InfamousKun/wired-display/blob/main/docs/troubleshooting.md) first.
+      value: Please check [Troubleshooting](https://github.com/InfamousKun/IPad-as-second-monitor/blob/main/docs/troubleshooting.md) first.
   - type: textarea
     id: what
     attributes:
