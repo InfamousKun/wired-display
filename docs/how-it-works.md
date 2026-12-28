@@ -6,7 +6,7 @@ flowchart LR
     W[Windows desktop] --> D[Virtual monitor driver]
     D --> C[Screen capture]
     C --> E[Hardware encoder]
-    E --> A[RelayDisplay.exe]
+    E --> A[ProDisplay.exe]
     A --> U[Apple USB service]
     A --> N[Encryption]
   end
@@ -47,7 +47,7 @@ Each message is a 4-byte big-endian length, a 1-byte type, then the payload. The
 Wi-Fi uses the same messages, video settings and touch path as the cable. Only the transport differs.
 
 - **Pairing.** The PC creates a random key and sends it over the cable. There is no PIN, and the key never crosses the network.
-- **Finding the iPad.** The paired app announces `_relaydisplay._tcp` with Bonjour. The PC asks for that name on each of its networks and dials whoever answers, on port 7348. The PC opens no port of its own.
+- **Finding the iPad.** The paired app announces `_prodisplay._tcp` with Bonjour. The PC asks for that name on each of its networks and dials whoever answers, on port 7348. The PC opens no port of its own.
 - **Handshake.** The PC sends a 16-byte key ID and 32 random bytes. The iPad answers with 32 random bytes. HKDF-SHA256 turns the key and both random values into one key per direction.
 - **Records.** Each message becomes a 4-byte length plus AES-256-GCM output. Nonces count up from zero, so nothing can be replayed or reordered. Only an end that holds the key gets past the first record.
 - **Bitrate.** Before the first frame, the PC measures the network for 0.6 seconds and uses at most 60% of it. A nearly full link queues frames, which you feel as lag. If the link gets slower, the bitrate drops. It is raised again later, at a moment when the screen is still.
@@ -62,7 +62,7 @@ These took the longest to work out. They may help with similar projects.
 
 FFmpeg's `ddagrab` normally sleeps between frames. At 120 Hz, a frame lasts 8.3 ms, which is finer than Windows' default timer. In our first version the frame rate fell well short, most likely for this reason.
 
-With `dup_frames=0`, `ddagrab` waits for a real screen update instead. It still paces itself to its `framerate`, so Relay Display sets that to four times the real rate, which the screen can never reach. The encoder believes that rate too, so the bitrate is multiplied by four and the HEVC level is written back to the correct one.
+With `dup_frames=0`, `ddagrab` waits for a real screen update instead. It still paces itself to its `framerate`, so Pro Display sets that to four times the real rate, which the screen can never reach. The encoder believes that rate too, so the bitrate is multiplied by four and the HEVC level is written back to the correct one.
 
 ### Let the desktop draw the cursor
 
@@ -95,6 +95,6 @@ GitHub's macOS runners can compile the app with `swiftc` and no Xcode project. [
 - Setup trusts the driver publisher's certificate (SignPath Foundation) for drivers on that PC. **Remove monitor driver** takes it out again.
 - **Start with Windows** uses a scheduled task with administrator rights, so there is no prompt at sign-in. It runs a copy in Program Files, because a program that could replace the original would gain those rights.
 - The status page answers only on `127.0.0.1` and refuses requests from other websites.
-- Wi-Fi is encrypted, and both ends must hold the key from the cable. On the PC, only administrators can read it (`C:\Program Files\Relay Display\wifi.key`). On the iPad it is in the Keychain. There is no forward secrecy: someone who records the traffic and later steals the key could decrypt it.
+- Wi-Fi is encrypted, and both ends must hold the key from the cable. On the PC, only administrators can read it (`C:\Program Files\Pro Display\wifi.key`). On the iPad it is in the Keychain. There is no forward secrecy: someone who records the traffic and later steals the key could decrypt it.
 - To cancel pairing, delete `wifi.key` and connect the cable again to pair with a new key.
 - The web version listens only on the iPad's USB network link.

@@ -46,7 +46,7 @@ func programDir(parts ...string) string {
 
 // Everything lives in Program Files because this app runs as administrator:
 // other programs must not be able to swap the files that it starts.
-func dataDir() string        { return programDir("Relay Display") }
+func dataDir() string        { return programDir("Pro Display") }
 func ffmpegPath() string     { return filepath.Join(dataDir(), "ffmpeg.exe") }
 func encoderInstalled() bool { _, err := os.Stat(ffmpegPath()); return err == nil }
 
@@ -61,7 +61,7 @@ func platformStart() bool {
 		}
 		r, _, _ := shell32.NewProc("ShellExecuteW").Call(0, ptr(utf16p("runas")), ptr(utf16p(exe)), ptr(utf16p(strings.Join(os.Args[1:], " "))), 0, 1)
 		if r <= 32 {
-			fatalBox("Relay Display needs administrator permission to add a monitor. Open it again and choose Yes.")
+			fatalBox("Pro Display needs administrator permission to add a monitor. Open it again and choose Yes.")
 		}
 		return true
 	}
@@ -71,7 +71,7 @@ func platformStart() bool {
 }
 
 func fatalBox(msg string) {
-	user32.NewProc("MessageBoxW").Call(0, ptr(utf16p(msg)), ptr(utf16p("Relay Display")), 0x30)
+	user32.NewProc("MessageBoxW").Call(0, ptr(utf16p(msg)), ptr(utf16p("Pro Display")), 0x30)
 }
 
 func openWindow(url string) {
@@ -137,7 +137,7 @@ func startTray(open, quit func()) (remove func()) {
 		taskbar, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(utf16p("TaskbarCreated"))))
 		inst, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
 		defProc := user32.NewProc("DefWindowProcW")
-		wc := wndClass{Instance: inst, Name: utf16p("RelayDisplayTray")}
+		wc := wndClass{Instance: inst, Name: utf16p("ProDisplayTray")}
 		wc.Size = uint32(unsafe.Sizeof(wc))
 		wc.Proc = syscall.NewCallback(func(w, msg, wp, lp uintptr) uintptr {
 			switch {
@@ -173,7 +173,7 @@ func startTray(open, quit func()) (remove func()) {
 		icon, _, _ := user32.NewProc("LoadImageW").Call(inst, 1, 1, metric(49), metric(50), 0) // icon 1 in app.rc
 		nid = notifyIcon{Window: w, ID: 1, Flags: 1 | 2 | 4, Msg: clicked, Icon: icon}
 		nid.Size = uint32(unsafe.Sizeof(nid))
-		copy(nid.Tip[:], syscall.StringToUTF16("Relay Display"))
+		copy(nid.Tip[:], syscall.StringToUTF16("Pro Display"))
 		if !notify(add) {
 			log.Print("tray icon: waiting for the taskbar")
 		}
@@ -201,7 +201,7 @@ func trayMenu(w uintptr) uintptr {
 	menu, _, _ := user32.NewProc("CreatePopupMenu").Call()
 	defer user32.NewProc("DestroyMenu").Call(menu)
 	item := user32.NewProc("AppendMenuW")
-	item.Call(menu, 0, menuOpen, uintptr(unsafe.Pointer(utf16p("Open Relay Display"))))
+	item.Call(menu, 0, menuOpen, uintptr(unsafe.Pointer(utf16p("Open Pro Display"))))
 	item.Call(menu, 0x800, 0, 0) // separator
 	item.Call(menu, 0, menuQuit, uintptr(unsafe.Pointer(utf16p("Quit"))))
 	var at struct{ X, Y int32 }
@@ -686,7 +686,7 @@ func cstr(b []byte) string {
 
 // --- Start with Windows ----------------------------------------------------
 
-const taskName = "Relay Display"
+const taskName = "Pro Display"
 
 func autostartOn() bool {
 	c := exec.Command("schtasks", "/query", "/tn", taskName)
@@ -710,7 +710,7 @@ func setAutostart(on bool) error {
 	if err != nil {
 		return err
 	}
-	installed := filepath.Join(dataDir(), "RelayDisplay.exe")
+	installed := filepath.Join(dataDir(), "ProDisplay.exe")
 	if !strings.EqualFold(exe, installed) {
 		b, err := os.ReadFile(exe)
 		if err != nil {

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-The PC window names the problem and the next step. **Show log** has the details. The log is also at `C:\Program Files\Relay Display\wired-display.log`.
+The PC window names the problem and the next step. **Show log** has the details. The log is also at `C:\Program Files\Pro Display\wired-display.log`.
 
 ## Installing the iPad app
 
@@ -28,22 +28,22 @@ Trust your Apple ID in **Settings > General > VPN & Device Management**, then tu
 |---|---|
 | Apple's USB driver isn't running | Install [iTunes from Apple](https://www.apple.com/itunes/download/win64), not the Microsoft Store version, then plug the iPad back in |
 | Plug in your iPad | Try another cable or port. Charge-only cables don't work |
-| iPad found | Unlock the iPad and open Relay Display on it |
+| iPad found | Unlock the iPad and open Pro Display on it |
 | iPad found, but it isn't answering | Tap **Trust** on the iPad, or repair the pairing as described above |
 
 ### It works by cable but not over Wi-Fi
 
 - Connect the cable once with this version on both devices. That is what pairs them.
-- On the iPad, turn on **Settings > Privacy & Security > Local Network > Relay Display**.
+- On the iPad, turn on **Settings > Privacy & Security > Local Network > Pro Display**.
 - Put both devices on the same network. Guest networks, and routers with "client" or "AP isolation", keep devices apart.
 - Turn off any VPN on the iPad or PC and try again.
-- Keep Relay Display open on the iPad. iPadOS closes the connection when the app is in the background.
+- Keep Pro Display open on the iPad. iPadOS closes the connection when the app is in the background.
 
 ## Picture
 
 ### Windows doesn't offer this size on the new monitor
 
-Quit Relay Display and open it again, so that the driver reloads its list of sizes. If it still fails, attach the log to a [bug report](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=bug_report.yml). It lists the sizes that Windows offered.
+Quit Pro Display and open it again, so that the driver reloads its list of sizes. If it still fails, attach the log to a [bug report](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=bug_report.yml). It lists the sizes that Windows offered.
 
 ### "Screen updates now" is far below 120
 

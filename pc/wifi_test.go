@@ -130,7 +130,7 @@ func TestMeasure(t *testing.T) {
 }
 
 func TestBonjourAnswer(t *testing.T) {
-	name := "\x0d_relaydisplay\x04_tcp\x05local\x00"
+	name := "\x0b_prodisplay\x04_tcp\x05local\x00"
 	for _, tc := range []struct {
 		packet string
 		want   bool

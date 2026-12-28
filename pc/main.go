@@ -1,4 +1,4 @@
-// Relay Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi.
+// Pro Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi.
 package main
 
 import (
@@ -125,7 +125,7 @@ func (a *App) claim(parent context.Context, who string) (context.Context, func()
 			}
 		})
 		a.mu.Unlock()
-		a.phase("waiting", "Waiting for your iPad", "Open Relay Display on the iPad.")
+		a.phase("waiting", "Waiting for your iPad", "Open Pro Display on the iPad.")
 		a.sess.Unlock()
 	}, nil
 }
@@ -168,7 +168,7 @@ func (a *App) tryDevice(ctx context.Context) error {
 	if err != nil {
 		msg, help = "An iPad on Wi-Fi didn't accept the connection", "Connect the cable once to pair it with this PC."
 	} else if pairedKey() != nil {
-		help += " Or open Relay Display on the iPad while it is on the same Wi-Fi as this PC."
+		help += " Or open Pro Display on the iPad while it is on the same Wi-Fi as this PC."
 	}
 	a.idle(msg, help)
 	return nil
@@ -192,7 +192,7 @@ func (a *App) dialCable() (conn net.Conn, d Device, msg, help string) {
 			return conn, d, "", ""
 		}
 		if errors.Is(err, errRefused) {
-			msg, help = "iPad found", "Open Relay Display on the iPad and unlock it."
+			msg, help = "iPad found", "Open Pro Display on the iPad and unlock it."
 		} else {
 			msg, help = "iPad found, but it isn't answering", "Unlock the iPad, tap Trust if asked, then plug it in again."
 		}
@@ -268,7 +268,7 @@ func ownWindow(url string) bool {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	return bytes.Contains(b, []byte("<title>Relay Display</title>"))
+	return bytes.Contains(b, []byte("<title>Pro Display</title>"))
 }
 
 func (a *App) checkSetup() {

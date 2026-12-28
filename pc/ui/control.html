@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Relay Display</title>
+<title>Pro Display</title>
 <link rel="icon" href="/icon.png">
 <style>
 :root{color-scheme:light dark;--bg:#eef0ee;--panel:#fff;--ink:#17211c;--soft:#5a6a62;--line:#c9d1cc;--on:#0b7a4b;--bad:#b3372a}
@@ -49,7 +49,7 @@ $('boot').onchange=async()=>{const b=$('boot');b.disabled=true;
   const r=await post('/autostart?on='+(b.checked?1:0)).catch(e=>({ok:false,text:()=>String(e)}));
   if(!r.ok){b.checked=!b.checked;alert(await r.text())}b.disabled=false};
 $('log').onclick=()=>open('/log');
-$('quit').onclick=async()=>{closed=true;try{await post('/quit')}catch{}show({phase:'closed',message:'Relay Display is closed',help:'You can close this window. Open the app again to reconnect.'});window.close()};
+$('quit').onclick=async()=>{closed=true;try{await post('/quit')}catch{}show({phase:'closed',message:'Pro Display is closed',help:'You can close this window. Open the app again to reconnect.'});window.close()};
 $('remove').onclick=async()=>{
   if(!confirm('Remove the virtual monitor driver from this PC?'))return;
   const r=await post('/remove');if(!r.ok)alert(await r.text())};
@@ -73,7 +73,7 @@ function show(s){
 async function tick(){
   if(closed)return;
   try{const s=await(await fetch('/status')).json();if(!closed)show(s)}
-  catch{if(!closed)show({phase:'error',message:'Relay Display stopped',help:'Open the app again. If it keeps stopping, send the log file from C:\\Program Files\\Relay Display.'})}
+  catch{if(!closed)show({phase:'error',message:'Pro Display stopped',help:'Open the app again. If it keeps stopping, send the log file from C:\\Program Files\\Pro Display.'})}
   setTimeout(tick,700)}
 tick();
 </script>

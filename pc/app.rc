@@ -1,4 +1,4 @@
-// Icon and version of RelayDisplay.exe. After changing this or app.ico, run:
+// Icon and version of ProDisplay.exe. After changing this or app.ico, run:
 //   x86_64-w64-mingw32-windres --preprocessor=cpp --preprocessor-arg=-P app.rc -O coff -o app_windows_amd64.syso
 1 ICON "app.ico"
 1 VERSIONINFO
@@ -9,8 +9,8 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Relay Display"
-      VALUE "ProductName", "Relay Display"
+      VALUE "FileDescription", "Pro Display"
+      VALUE "ProductName", "Pro Display"
       VALUE "ProductVersion", "1.1.0"
       VALUE "FileVersion", "1.1.0"
       VALUE "LegalCopyright", "Copyright (c) 2026 InfamousKun, MIT License"

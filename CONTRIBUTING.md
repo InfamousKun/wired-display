@@ -15,7 +15,7 @@ Thanks for helping. You don't need to write code: a report from an iPad or graph
 ```sh
 cd pc
 go test .
-GOOS=windows go build -ldflags "-H windowsgui" -o RelayDisplay.exe .
+GOOS=windows go build -ldflags "-H windowsgui" -o ProDisplay.exe .
 ```
 
 In PowerShell, leave out `GOOS=windows`.
