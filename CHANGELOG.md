@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Wi-Fi: connect the cable once to pair, then use the iPad wirelessly. Encrypted, and plugging in switches back to the cable. Needs the new iPad app
+- Shows the connection in use and its delay
+- The bitrate goes back up after a slow spell
 - Tray icon: click it to open the window, right-click it to quit
 - New app icon
 - Keeps the same encoder after a lock, an admin prompt or sleep, instead of dropping to a slower one

@@ -105,7 +105,8 @@ func encoders() []Encoder {
 }
 
 var (
-	errSlowLink = errors.New("the cable can't keep up")
+	errSlowLink = errors.New("the connection can't keep up")
+	errRetry    = errors.New("trying a higher quality again")
 	errNoVideo  = errors.New("no video from the encoder")
 	errBlocked  = errors.New("Windows isn't letting apps capture the screen")
 )
@@ -129,10 +130,14 @@ func encoderFailed(err error, worked bool) bool {
 	return !(worked && errors.Is(err, errNoVideo))
 }
 
+const minRate = 10 // Mb/s
+
 // stream shows the monitor on the iPad until ctx ends, recovering from failures.
 func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 	hz := cl.Hz // never lowered: a late frame is better than half the frames
 	mbps := min(max(cl.W*cl.H*hz/4_000_000, 40), maxRate)
+	full, wait := mbps, time.Minute
+	var retry time.Time
 	first := 0 // encoders before this one have failed in this session
 	empty := 0 // runs in a row that Windows ended before the first frame
 	list := encoders()
@@ -158,15 +163,22 @@ func (a *App) stream(ctx context.Context, cl Client, maxRate int, sink Sink) {
 			continue
 		}
 		enc := list[first]
-		frames, err := a.pump(ctx, enc, d, min(hz, d.Hz), mbps, sink)
+		frames, err := a.pump(ctx, enc, d, min(hz, d.Hz), mbps, retry, sink)
 		touch.releaseAll()
 		if ctx.Err() != nil {
 			return
 		}
 		log.Printf("%s stopped after %d frames: %v", enc.Name, frames, err)
 		switch {
-		case errors.Is(err, errSlowLink) && mbps > 25:
-			mbps = max(mbps*6/10, 25)
+		case errors.Is(err, errSlowLink) && mbps > minRate:
+			mbps = max(mbps*6/10, minRate)
+			retry = time.Now().Add(wait)
+			wait *= 2
+		case errors.Is(err, errRetry):
+			mbps, retry = min(mbps*10/6+1, full), time.Now().Add(wait)
+			if mbps == full {
+				retry = time.Time{}
+			}
 		case frames == 0 && encoderFailed(err, enc.Name == a.lastGood):
 			first++
 		default: // lock screen, admin prompt, sleep, display change: same settings again
@@ -188,8 +200,9 @@ func pause(ctx context.Context, d time.Duration) {
 	}
 }
 
-// pump runs one FFmpeg process and forwards its frames.
-func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, sink Sink) (shown int, err error) {
+// pump runs one FFmpeg process and forwards its frames. After retry, unless it
+// is zero, pump stops at a still moment so that a higher bitrate can be tried.
+func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, retry time.Time, sink Sink) (shown int, err error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	args := slices.Concat([]string{"-hide_banner", "-loglevel", "warning", "-nostdin", "-fflags", "nobuffer"},
@@ -241,6 +254,11 @@ func (a *App) pump(ctx context.Context, enc Encoder, d Display, hz, mbps int, si
 			a.update(func(st *Status) {
 				st.FPS, st.Mbps = float64(f-lf)/every.Seconds(), float64(s-ls)*8/1e6/every.Seconds()
 			})
+			// Changing the rate restarts the encoder, so do it while nothing moves.
+			if f == lf && !retry.IsZero() && time.Now().After(retry) {
+				cancel(errRetry)
+				return
+			}
 			if time.Duration(b-lb) > every/2 {
 				slow++
 			} else {

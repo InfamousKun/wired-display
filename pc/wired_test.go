@@ -14,9 +14,12 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+var unplugged atomic.Bool // hides the cabled device
 
 // fakeMux plays Apple's USB service with one cabled and one Wi-Fi device, and
 // hands accepted connections to the test, which plays the iPad app.
@@ -49,6 +52,8 @@ func fakeMux(t *testing.T) chan net.Conn {
 			b := make([]byte, binary.LittleEndian.Uint32(h)-16)
 			io.ReadFull(c, b)
 			switch s := string(b); {
+			case strings.Contains(s, "ListDevices") && unplugged.Load():
+				reply(c, `<dict><key>DeviceList</key><array>`+dev(3, "Network")+`</array></dict>`)
 			case strings.Contains(s, "ListDevices"):
 				reply(c, `<dict><key>DeviceList</key><array>`+dev(3, "Network")+dev(7, "USB")+`</array></dict>`)
 			case strings.Contains(s, "<integer>7</integer>") && strings.Contains(s, "<integer>45340</integer>"): // 7345 byte-swapped
@@ -186,6 +191,46 @@ func TestCable(t *testing.T) {
 			p.hello(640, 480, tc.hevc)
 			p.video(640, 10)
 		})
+	}
+}
+
+// TestWiFi pairs over the cable, unplugs, streams over the network, and plugs in again.
+func TestWiFi(t *testing.T) {
+	simEncoders = []Encoder{simH264}
+	conns := fakeMux(t)
+	network := fakePad(t, func() []byte { return pairedKey() })
+	defer unplugged.Store(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	a := newApp()
+	finished := make(chan struct{})
+	go func() { a.watch(ctx); close(finished) }()
+	defer func() { cancel(); <-finished }()
+
+	p := pad{t, &link{c: <-conns}}
+	p.hello(640, 480, false)
+	if kind, key, err := readMsg(p.l.c); err != nil || kind != 'K' || !bytes.Equal(key, pairedKey()) {
+		t.Fatalf("no key over the cable: %q %v", kind, err)
+	}
+	unplugged.Store(true)
+	p.l.c.Close()
+
+	p = pad{t, &link{c: <-network}}
+	p.hello(640, 480, false)
+	_, video := p.video(640, 60)
+	if got := decode(t, "h264", video); strings.Count(got, "\n0,") < 58 {
+		t.Fatalf("decoded:\n%.300s", got)
+	}
+	if s := a.status(); s.Phase != "live" || s.Via != "Wi-Fi" {
+		t.Fatalf("status %+v", s)
+	}
+
+	unplugged.Store(false)
+	<-conns // the check that the cable is ready
+	p = pad{t, &link{c: <-conns}}
+	p.hello(640, 480, false)
+	p.video(640, 10)
+	if s := a.status(); s.Via != "USB cable" {
+		t.Fatalf("status %+v", s)
 	}
 }
 

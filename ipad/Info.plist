@@ -20,6 +20,8 @@
 		</dict>
 	</dict>
 	<key>LSRequiresIPhoneOS</key><true/>
+	<key>NSBonjourServices</key><array><string>_wireddisplay._tcp</string></array>
+	<key>NSLocalNetworkUsageDescription</key><string>Lets your PC find this iPad and use it as a monitor over Wi-Fi.</string>
 	<key>MinimumOSVersion</key><string>15.0</string>
 	<key>UIDeviceFamily</key><array><integer>2</integer></array>
 	<key>UILaunchScreen</key><dict/>

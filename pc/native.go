@@ -9,16 +9,20 @@ import (
 	"log"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// Messages on the cable are: 4-byte big-endian length, 1-byte type, payload.
+// Messages are the same on the cable and on Wi-Fi: 4-byte big-endian length, 1-byte type, payload.
 //
 //	iPad to PC: H hello (JSON), T touches, P heartbeat
-//	PC to iPad: C codec setup, V video frame, S status text, P heartbeat
+//	PC to iPad: C codec setup, V video frame, S status text, P heartbeat,
+//	            K key for Wi-Fi (cable only), B filler to measure the network
 type link struct {
-	mu sync.Mutex
-	c  net.Conn
+	mu     sync.Mutex
+	c      net.Conn
+	pinged atomic.Int64 // when the unanswered heartbeat left, or 0
+	echoes atomic.Int64 // heartbeats answered
 }
 
 func (l *link) send(kind byte, parts ...[]byte) error {
@@ -72,6 +76,12 @@ func (c Client) check() (Client, error) {
 	return c, nil
 }
 
+// ping sends a heartbeat that times the round trip, including any queued video.
+func (l *link) ping() error {
+	l.pinged.CompareAndSwap(0, time.Now().UnixNano())
+	return l.send('P')
+}
+
 func (a *App) serveNative(parent context.Context, conn net.Conn, d Device) error {
 	defer conn.Close()
 	if t, ok := conn.(*net.TCPConn); ok {
@@ -107,7 +117,7 @@ func (a *App) serveNative(parent context.Context, conn net.Conn, d Device) error
 	defer cancel()
 	context.AfterFunc(ctx, func() { conn.Close() })
 
-	go func() { // heartbeat, also keeps the iPad's message up to date
+	beat := func() { // heartbeat, also keeps the iPad's message up to date
 		last := ""
 		for ctx.Err() == nil {
 			s := a.status()
@@ -117,13 +127,13 @@ func (a *App) serveNative(parent context.Context, conn net.Conn, d Device) error
 				l.send('S', []byte(m))
 				last = m
 			}
-			if l.send('P') != nil {
+			if l.ping() != nil {
 				cancel()
 				return
 			}
 			time.Sleep(time.Second)
 		}
-	}()
+	}
 
 	hello := make(chan Client, 1)
 	hello <- cl
@@ -141,6 +151,12 @@ func (a *App) serveNative(parent context.Context, conn net.Conn, d Device) error
 			switch kind {
 			case 'T':
 				touch.feed(b)
+			case 'P':
+				l.echoes.Add(1)
+				if t := l.pinged.Swap(0); t != 0 {
+					ms := float64(time.Now().UnixNano()-t) / 1e6
+					a.update(func(s *Status) { s.Delay = ms })
+				}
 			case 'H': // the iPad was rotated or resized
 				if cl, err := parse(b); err == nil {
 					select {
@@ -157,6 +173,17 @@ func (a *App) serveNative(parent context.Context, conn net.Conn, d Device) error
 	if d.Speed > 480_000_000 {
 		maxRate = 200
 	}
+	via := "USB cable"
+	if d.WiFi {
+		via = "Wi-Fi"
+		maxRate = wifiRate(l.measure())
+	} else if key, err := pairingKey(); err != nil {
+		log.Printf("pairing for Wi-Fi: %v", err)
+	} else {
+		l.send('K', key)
+	}
+	a.update(func(s *Status) { s.Via, s.Delay = via, 0 })
+	go beat()
 	var stop context.CancelFunc
 	var wg sync.WaitGroup
 	defer wg.Wait()

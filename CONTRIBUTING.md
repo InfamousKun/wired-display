@@ -24,7 +24,7 @@ In PowerShell, leave out `GOOS=windows`.
 
 ## Test without an iPad
 
-The tests on Mac and Linux play the part of the iPad: they connect, decode the video, rotate, unplug and reconnect. They need `ffmpeg` with libx264 and libx265. On Windows, `go test .` checks the parts that talk to Windows.
+The tests on Mac and Linux play the part of the iPad: they connect, decode the video, rotate, unplug, reconnect and switch to Wi-Fi. They need `ffmpeg` with libx264 and libx265. On Windows, `go test .` checks the parts that talk to Windows.
 
 To see the web version with a test picture, run this on Mac or Linux and open <http://127.0.0.1:7346>:
 
@@ -38,7 +38,8 @@ cd pc && SIM_IP=127.0.0.1 go run .
 |---|---|
 | `pc/main.go` | Startup, sessions, status window |
 | `pc/usbmux.go` | Talks to Apple's USB service |
-| `pc/native.go` | The cable protocol |
+| `pc/native.go` | The protocol |
+| `pc/wifi.go` | Wi-Fi: finding the iPad, encryption, measuring the network |
 | `pc/stream.go` | Capture, encoders, recovery |
 | `pc/touch.go` | Touch and Pencil |
 | `pc/platform_windows.go` | Everything specific to Windows, including setup |

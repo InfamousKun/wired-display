@@ -97,6 +97,7 @@ func (a *App) webStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	a.update(func(s *Status) { s.Via, s.Delay = "USB cable", 0 })
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	rc := http.NewResponseController(w)

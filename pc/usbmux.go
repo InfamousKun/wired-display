@@ -20,6 +20,7 @@ var errRefused = errors.New("the iPad app is not running")
 type Device struct {
 	ID    int
 	Speed int // bits per second
+	WiFi  bool
 }
 
 const plistHead = `<?xml version="1.0" encoding="UTF-8"?>
@@ -78,7 +79,7 @@ func listDevices() ([]Device, error) {
 		id, ok := d["DeviceID"].(int)
 		if ok && p["ConnectionType"] == "USB" {
 			speed, _ := p["ConnectionSpeed"].(int)
-			out = append(out, Device{id, speed})
+			out = append(out, Device{ID: id, Speed: speed})
 		}
 	}
 	return out, nil

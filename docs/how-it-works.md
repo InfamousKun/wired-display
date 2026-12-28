@@ -8,23 +8,26 @@ flowchart LR
     C --> E[Hardware encoder]
     E --> A[WiredDisplay.exe]
     A --> U[Apple USB service]
+    A --> N[Encryption]
   end
   subgraph iPad
     L[App on loopback port 7345] --> V[Hardware decoder]
     V --> S[Screen]
     T[Touch and Pencil] --> L
+    X[Decryption, port 7348] --> L
   end
   U <-->|USB cable| L
+  N <-->|Wi-Fi| X
 ```
 
-1. The PC app asks Apple's USB service (usbmuxd, `127.0.0.1:27015`) for devices connected by cable. It ignores Wi-Fi ones.
+1. The PC app asks Apple's USB service (usbmuxd, `127.0.0.1:27015`) for devices connected by cable. It ignores Wi-Fi ones. If there is no cable and an iPad has been paired, it looks for the app on Wi-Fi.
 2. The iPad app tells the PC its pixel size, refresh rate and video support.
 3. The PC app adds that exact mode to the virtual monitor driver and extends the desktop onto it.
 4. FFmpeg captures the new monitor on the graphics card and encodes it there.
 5. The iPad hands each frame to the system's video layer, marked for immediate display.
 6. Touches come back over the same connection and are injected as Windows touch or pen input.
 
-## The cable protocol
+## The protocol
 
 Each message is a 4-byte big-endian length, a 1-byte type, then the payload. The length counts the type and payload.
 
@@ -35,7 +38,21 @@ Each message is a 4-byte big-endian length, a 1-byte type, then the payload. The
 | `C` | PC to iPad | Codec, width, height, then the `avcC` or `hvcC` record |
 | `V` | PC to iPad | 1 for a keyframe or 0, then one frame |
 | `S` | PC to iPad | Title and detail text, separated by a line break |
-| `P` | Both | Heartbeat |
+| `K` | PC to iPad | 32-byte key for Wi-Fi. Sent and accepted only over the cable |
+| `B` | PC to iPad | Filler that measures the network. The iPad ignores it |
+| `P` | Both | Heartbeat. The iPad answers each one, which gives the round-trip time |
+
+## Wi-Fi
+
+Wi-Fi uses the same messages, video settings and touch path as the cable. Only the transport differs.
+
+- **Pairing.** The PC creates a random key and sends it over the cable. There is no PIN, and the key never crosses the network.
+- **Finding the iPad.** The paired app announces `_wireddisplay._tcp` with Bonjour. The PC asks for that name on each of its networks and dials whoever answers, on port 7348. The PC opens no port of its own.
+- **Handshake.** The PC sends a 16-byte key ID and 32 random bytes. The iPad answers with 32 random bytes. HKDF-SHA256 turns the key and both random values into one key per direction.
+- **Records.** Each message becomes a 4-byte length plus AES-256-GCM output. Nonces count up from zero, so nothing can be replayed or reordered. Only an end that holds the key gets past the first record.
+- **Bitrate.** Before the first frame, the PC measures the network for 0.6 seconds and uses at most 60% of it. A nearly full link queues frames, which you feel as lag. If the link gets slower, the bitrate drops. It is raised again later, at a moment when the screen is still.
+- **Delay.** The send buffer is 128 KB, half of the cable's. The video is marked as audio/video traffic, and Windows is asked not to scan for networks while streaming.
+- **Why TCP.** Wi-Fi already repeats lost packets by itself. With UDP, a lost frame would spoil the picture until the next keyframe, because FFmpeg can't be asked for one.
 
 ## What we learned
 
@@ -65,7 +82,7 @@ A large buffer hides a slow link by queueing old frames, which you feel as lag. 
 
 ### Listening on the iPad
 
-A web page can't accept a USB connection, so a native app is needed for iPads without mobile data. Connections from Apple's USB service arrive on the iPad's loopback interface. Listening only there keeps Wi-Fi out and avoids the local network prompt.
+A web page can't accept a USB connection, so a native app is needed for iPads without mobile data. Connections from Apple's USB service arrive on the iPad's loopback interface. Listening only there avoids the local network prompt until the iPad is paired for Wi-Fi.
 
 ### Building for iPad without a Mac
 
@@ -78,4 +95,6 @@ GitHub's macOS runners can compile the app with `swiftc` and no Xcode project. [
 - Setup trusts the driver publisher's certificate (SignPath Foundation) for drivers on that PC. **Remove monitor driver** takes it out again.
 - **Start with Windows** uses a scheduled task with administrator rights, so there is no prompt at sign-in. It runs a copy in Program Files, because a program that could replace the original would gain those rights.
 - The status page answers only on `127.0.0.1` and refuses requests from other websites.
+- Wi-Fi is encrypted, and both ends must hold the key from the cable. On the PC, only administrators can read it (`C:\Program Files\Wired Display\wifi.key`). On the iPad it is in the Keychain. There is no forward secrecy: someone who records the traffic and later steals the key could decrypt it.
+- To cancel pairing, delete `wifi.key` and connect the cable again to pair with a new key.
 - The web version listens only on the iPad's USB network link.

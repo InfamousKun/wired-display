@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -31,6 +32,8 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	iphlpapi = syscall.NewLazyDLL("iphlpapi.dll")
 	dxgi     = syscall.NewLazyDLL("dxgi.dll")
+	qwave    = syscall.NewLazyDLL("qwave.dll")
+	wlanapi  = syscall.NewLazyDLL("wlanapi.dll")
 )
 
 func utf16p(s string) *uint16   { p, _ := syscall.UTF16PtrFromString(s); return p }
@@ -576,6 +579,77 @@ func releaseTouch() {
 	for _, h := range pointerDevice {
 		if h != 0 {
 			user32.NewProc("DestroySyntheticPointerDevice").Call(h)
+		}
+	}
+}
+
+// --- Wi-Fi ------------------------------------------------------------------
+
+// adminOnly hides a file from programs without administrator rights, which can
+// otherwise read everything in Program Files.
+func adminOnly(path string) error {
+	c := exec.Command("icacls", path, "/inheritance:r", "/grant:r", "*S-1-5-32-544:F", "*S-1-5-18:F") // Administrators, SYSTEM
+	hideConsole(c)
+	if out, err := c.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// favourWiFi sends the connection ahead of other traffic, and stops Windows
+// from pausing Wi-Fi to look for networks. Both are best effort: the function
+// it returns puts things back.
+func favourWiFi(c *net.TCPConn) (undo func()) {
+	var qos, wlan uintptr
+	if qwave.Load() == nil {
+		version := [2]uint16{1, 0}
+		if r, _, err := qwave.NewProc("QOSCreateHandle").Call(ptr(&version), ptr(&qos)); r == 0 {
+			log.Printf("Wi-Fi priority: %v", err)
+			qos = 0
+		} else if raw, err := c.SyscallConn(); err == nil {
+			raw.Control(func(fd uintptr) {
+				var flow uint32
+				// 3 is audio and video, 2 is for apps that manage their own rate.
+				if r, _, err := qwave.NewProc("QOSAddSocketToFlow").Call(qos, fd, 0, 3, 2, ptr(&flow)); r == 0 {
+					log.Printf("Wi-Fi priority: %v", err)
+				}
+			})
+		}
+	}
+	if wlanapi.Load() == nil {
+		var version uint32
+		if r, _, _ := wlanapi.NewProc("WlanOpenHandle").Call(2, 0, ptr(&version), ptr(&wlan)); r != 0 {
+			wlan = 0 // no Wi-Fi in this PC; it may still reach the iPad through a router
+		}
+	}
+	if wlan != 0 {
+		type wlanInterface struct {
+			ID    syscall.GUID
+			Name  [256]uint16
+			State uint32
+		}
+		var list *struct {
+			Count, Index uint32
+			First        wlanInterface
+		}
+		if r, _, _ := wlanapi.NewProc("WlanEnumInterfaces").Call(wlan, 0, ptr(&list)); r == 0 {
+			items := unsafe.Slice(&list.First, list.Count)
+			for i := range items {
+				on := int32(1)
+				// 3 is media streaming mode. It lasts until the handle closes.
+				if r, _, _ := wlanapi.NewProc("WlanSetInterface").Call(wlan, ptr(&items[i].ID), 3, 4, ptr(&on), 0); r != 0 {
+					log.Printf("Wi-Fi streaming mode: code %d", r)
+				}
+			}
+			wlanapi.NewProc("WlanFreeMemory").Call(ptr(list))
+		}
+	}
+	return func() {
+		if qos != 0 {
+			qwave.NewProc("QOSCloseHandle").Call(qos)
+		}
+		if wlan != 0 {
+			wlanapi.NewProc("WlanCloseHandle").Call(wlan, 0)
 		}
 	}
 }

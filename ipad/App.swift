@@ -114,7 +114,9 @@ final class MonitorController: UIViewController {
     }
 
     private func showWaiting() {
-        show("Waiting for your PC", "Connect the cable and open Wired Display on your PC.")
+        show("Waiting for your PC", Pairing.exists
+            ? "Open Wired Display on your PC. Use the cable, or the same Wi-Fi."
+            : "Connect the cable and open Wired Display on your PC. After that, Wi-Fi works too.")
     }
 
     private func show(_ title: String, _ text: String) {

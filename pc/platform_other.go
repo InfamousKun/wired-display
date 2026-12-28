@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"slices"
@@ -53,6 +54,10 @@ func encoderInstalled() bool        { return true }
 func installAll(func(string)) error { return nil }
 func removeDriver() error           { return nil }
 func usbNetworkIP() string          { return os.Getenv("SIM_IP") }
+
+func adminOnly(string) error { return nil }
+
+func favourWiFi(*net.TCPConn) func() { return func() {} }
 
 var simAutostart bool
 

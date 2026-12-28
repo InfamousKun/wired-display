@@ -1,10 +1,10 @@
-![Wired Display: your iPad as a real Windows monitor, over the cable](docs/images/banner.png)
+![Wired Display: your iPad as a real Windows monitor](docs/images/banner.png)
 
 [![Build](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml/badge.svg)](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/InfamousKun/wired-display)](https://github.com/InfamousKun/wired-display/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b7a4b)](LICENSE)
 
-Wired Display turns an iPad into an extra Windows monitor over a USB cable. It is free, open source, and never sends your screen over Wi-Fi.
+Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi. It is free, open source, and never sends your screen over the internet.
 
 **Created by [infamouskun](https://linktr.ee/infamouskun)**
 
@@ -16,7 +16,7 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable. It i
 - **Your iPad's native size, up to 120 Hz.** Both are detected and turned on for you.
 - **Hardware video.** Uses HEVC or H.264 on NVIDIA, AMD or Intel graphics, with a processor fallback.
 - **Touch and Apple Pencil.** Fingers act as Windows touch. The Pencil acts as a pen with pressure and tilt.
-- **Cable only.** The iPad app accepts connections only from the USB cable.
+- **Cable or Wi-Fi.** Plug in once to pair. After that it also works wirelessly, encrypted, and switches to the cable whenever you plug it in.
 - **Starts with Windows**, if you want. It waits quietly and connects when the iPad app opens.
 - **Recovers by itself** after unplugging, rotating, locking or an admin prompt.
 
@@ -28,7 +28,8 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable. It i
 |---|---|
 | **PC** | 64-bit Windows 10 version 1809 or later, or Windows 11 |
 | **iPad** | iPadOS 15 or later. 120 Hz needs an iPad with ProMotion |
-| **Cable** | Any USB cable that carries data, not only power |
+| **Cable** | Any USB cable that carries data, not only power. Wi-Fi needs it once, to pair |
+| **Wi-Fi** (optional) | 5 GHz or 6 GHz, with the PC and iPad on the same network |
 | **Apple's USB driver** | Comes with [iTunes from Apple](https://www.apple.com/itunes/download/win64) |
 
 ## Install
@@ -59,7 +60,15 @@ With a free Apple ID, you need to repeat step 2 every 7 days. That is Apple's li
 
 Plug in the cable, open Wired Display on both devices, and the iPad becomes a monitor. Drag it into place in **Windows Settings > System > Display**.
 
-### 4. Make it automatic (optional)
+### 4. Go wireless (optional)
+
+1. Connect once with the cable, as above. This pairs the two devices.
+2. Allow **Local Network** access when the iPad asks.
+3. Unplug. The picture comes back over Wi-Fi in a few seconds.
+
+The PC window shows which connection is in use and its delay. The cable always has the least delay and the steadiest picture. To get Wi-Fi as close as possible, see [Wi-Fi isn't smooth](docs/troubleshooting.md#wi-fi-isnt-smooth).
+
+### 5. Make it automatic (optional)
 
 **On the PC,** tick **Start with Windows** in the app's window. From the next sign-in it runs without a window or a permission prompt. Click its icon beside the clock whenever you want to see the window, or right-click the icon to quit. Windows may keep the icon under the **^** arrow.
 
@@ -70,6 +79,7 @@ Plug in the cable, open Wired Display on both devices, and the iPad becomes a mo
 | Setup | Result |
 |---|---|
 | iPad Pro 11-inch (2018), iPadOS 26.6.2, RTX 4070 laptop | Connects at 2388 × 1668 and 120 Hz with HEVC |
+| Wi-Fi | Not tested on real hardware yet |
 | AMD and Intel graphics | Not tested on real hardware yet |
 | Web version | Tested in a desktop browser only |
 

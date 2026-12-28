@@ -31,6 +31,14 @@ Trust your Apple ID in **Settings > General > VPN & Device Management**, then tu
 | iPad found | Unlock the iPad and open Wired Display on it |
 | iPad found, but it isn't answering | Tap **Trust** on the iPad, or repair the pairing as described above |
 
+### It works by cable but not over Wi-Fi
+
+- Connect the cable once with this version on both devices. That is what pairs them.
+- On the iPad, turn on **Settings > Privacy & Security > Local Network > Wired Display**.
+- Put both devices on the same network. Guest networks, and routers with "client" or "AP isolation", keep devices apart.
+- Turn off any VPN on the iPad or PC and try again.
+- Keep Wired Display open on the iPad. iPadOS closes the connection when the app is in the background.
+
 ## Picture
 
 ### Windows doesn't offer this size on the new monitor
@@ -47,6 +55,15 @@ That is normal on a still screen. Only changes are sent, so the number rises whe
 - Plug the cable straight into the PC, not through a hub.
 - Update your graphics driver.
 - A game that uses the whole graphics card also slows the encoder. Limit its frame rate.
+
+### Wi-Fi isn't smooth
+
+Wi-Fi shares the air with everything nearby, so it can't match the cable at every moment. In order of effect:
+
+1. Connect the PC to the router with a network cable, or turn on **Mobile hotspot** in Windows on the 5 GHz band and join it from the iPad. Otherwise every frame crosses the air twice.
+2. Use 5 GHz or 6 GHz, close to the router.
+3. Turn off AirDrop on the iPad while you use it. It makes the iPad leave the channel for short moments.
+4. Search the log for `Wi-Fi carries`. Under about 100 Mb/s, the picture gets a lower bitrate and fast motion looks softer.
 
 ### Text is too small
 

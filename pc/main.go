@@ -1,4 +1,4 @@
-// Wired Display turns an iPad into an extra Windows monitor over a USB cable.
+// Wired Display turns an iPad into an extra Windows monitor over a USB cable or Wi-Fi.
 package main
 
 import (
@@ -41,6 +41,8 @@ type Status struct {
 	FPS        float64 `json:"fps"`
 	Mbps       float64 `json:"mbps"`
 	Codec      string  `json:"codec"`
+	Via        string  `json:"via"`   // USB cable or Wi-Fi
+	Delay      float64 `json:"delay"` // round trip to the iPad in ms
 }
 
 type App struct {
@@ -127,7 +129,7 @@ func (a *App) claim(parent context.Context, who string) (context.Context, func()
 	}, nil
 }
 
-// watch keeps looking for a cabled iPad and serves it until ctx ends.
+// watch keeps looking for an iPad and serves it until ctx ends.
 func (a *App) watch(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := a.tryDevice(ctx); err != nil && ctx.Err() == nil {
@@ -154,31 +156,47 @@ func (a *App) tryDevice(ctx context.Context) error {
 	if !a.ready() {
 		return nil
 	}
+	conn, d, msg, help := a.dialCable()
+	if conn != nil {
+		return a.serveNative(ctx, conn, d)
+	}
+	served, err := a.tryWiFi(ctx)
+	if served {
+		return err
+	}
+	if err != nil {
+		msg, help = "An iPad on Wi-Fi didn't accept the connection", "Connect the cable once to pair it with this PC."
+	} else if pairedKey() != nil {
+		help += " Or open Wired Display on the iPad while it is on the same Wi-Fi as this PC."
+	}
+	a.idle(msg, help)
+	return nil
+}
+
+// dialCable connects over USB, or says what is missing.
+func (a *App) dialCable() (conn net.Conn, d Device, msg, help string) {
 	devs, err := listDevices()
 	a.update(func(s *Status) { s.AppleUSB = err == nil; s.Device = len(devs) > 0 })
 	if err != nil {
 		startAppleService()
-		a.idle("Apple's USB driver isn't running",
-			"Install iTunes from apple.com/itunes/download/win64, not the Microsoft Store version, then plug the iPad back in.")
-		return nil
+		return nil, d, "Apple's USB driver isn't running",
+			"Install iTunes from apple.com/itunes/download/win64, not the Microsoft Store version, then plug the iPad back in."
 	}
 	if len(devs) == 0 {
-		a.idle("Plug in your iPad", "Use a data cable. If the iPad asks, tap Trust and enter its passcode.")
-		return nil
+		return nil, d, "Plug in your iPad", "Use a data cable. If the iPad asks, tap Trust and enter its passcode."
 	}
 	for _, d := range devs {
 		conn, err := dialDevice(d.ID, devicePort)
-		if err != nil {
-			if errors.Is(err, errRefused) {
-				a.idle("iPad found", "Open Wired Display on the iPad and unlock it.")
-			} else {
-				a.idle("iPad found, but it isn't answering", "Unlock the iPad, tap Trust if asked, then plug it in again.")
-			}
-			continue
+		if err == nil {
+			return conn, d, "", ""
 		}
-		return a.serveNative(ctx, conn, d)
+		if errors.Is(err, errRefused) {
+			msg, help = "iPad found", "Open Wired Display on the iPad and unlock it."
+		} else {
+			msg, help = "iPad found, but it isn't answering", "Unlock the iPad, tap Trust if asked, then plug it in again."
+		}
 	}
-	return nil
+	return nil, d, msg, help
 }
 
 func main() {

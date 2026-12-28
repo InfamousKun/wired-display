@@ -2,18 +2,28 @@ import AVFoundation
 import Network
 import VideoToolbox
 
-/// The cable connection. Apple's USB driver on the PC delivers its connections to
-/// this app's loopback interface, so listening only there keeps Wi-Fi out.
-/// The message format is described in pc/native.go.
+/// The connection to the PC, over the cable or Wi-Fi. Apple's USB driver on the PC
+/// delivers its connections to this app's loopback interface. Wi-Fi has its own
+/// port, which opens only after a cable has brought a PC's key, and it carries
+/// the same messages encrypted. The message format is described in pc/native.go.
 final class Link {
     var onConfig: (Data) -> Void = { _ in }
     var onFrame: (Data) -> Void = { _ in }
     var onStatus: (String) -> Void = { _ in }
     var onClosed: () -> Void = {}
 
+    private final class Peer {
+        let connection: NWConnection
+        var cipher: Cipher? // nil on the cable
+        init(_ connection: NWConnection) { self.connection = connection }
+    }
+
+    private static let maxMessage = 64 << 20
     private let queue = DispatchQueue(label: "link", qos: .userInteractive)
     private var listener: NWListener?
-    private var connection: NWConnection?
+    private var wifiListener: NWListener?
+    private var peer: Peer?
+    private var strangers = 0 // Wi-Fi connections that haven't proved who they are
     private var hello: Data?
     private var lastHeard = Date()
     private var watchdog: DispatchSourceTimer?
@@ -24,11 +34,12 @@ final class Link {
             guard !self.running else { return }
             self.running = true
             self.listen()
+            self.listenOnWiFi()
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
             timer.schedule(deadline: .now() + 1, repeating: 1)
             timer.setEventHandler { [weak self] in
-                guard let self, let connection = self.connection else { return }
-                if Date().timeIntervalSince(self.lastHeard) > 8 { self.drop(connection) }
+                guard let self, let peer = self.peer else { return }
+                if Date().timeIntervalSince(self.lastHeard) > 8 { self.drop(peer) }
             }
             timer.resume()
             self.watchdog = timer
@@ -42,7 +53,9 @@ final class Link {
             self.watchdog = nil
             self.listener?.cancel()
             self.listener = nil
-            if let connection = self.connection { self.drop(connection) }
+            self.wifiListener?.cancel()
+            self.wifiListener = nil
+            if let peer = self.peer { self.drop(peer) }
         }
     }
 
@@ -61,21 +74,37 @@ final class Link {
     }
 
     private func transmit(_ kind: Character, _ payload: Data) {
-        guard let connection, let type = kind.asciiValue else { return }
-        var length = UInt32(payload.count + 1).bigEndian
-        var message = Data(bytes: &length, count: 4)
+        if let peer { transmit(kind, payload, to: peer) }
+    }
+
+    private func transmit(_ kind: Character, _ payload: Data, to peer: Peer) {
+        guard let type = kind.asciiValue else { return }
+        var message = Link.prefix(payload.count + 1)
         message.append(type)
         message.append(payload)
-        connection.send(content: message, completion: .contentProcessed { [weak self] error in
-            if error != nil { self?.drop(connection) }
+        if peer.cipher != nil {
+            guard let sealed = try? peer.cipher?.seal(message) else { return drop(peer) }
+            message = Link.prefix(sealed.count) + sealed
+        }
+        peer.connection.send(content: message, completion: .contentProcessed { [weak self] error in
+            if error != nil { self?.drop(peer) }
         })
     }
 
-    private func listen() {
+    private static func prefix(_ length: Int) -> Data {
+        withUnsafeBytes(of: UInt32(length).bigEndian) { Data($0) }
+    }
+
+    private static func parameters() -> NWParameters {
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.allowLocalEndpointReuse = true
+        return parameters
+    }
+
+    private func listen() {
+        let parameters = Link.parameters()
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: 7345)
         do {
             let listener = try NWListener(using: parameters)
@@ -99,61 +128,156 @@ final class Link {
         }
     }
 
-    private func accept(_ new: NWConnection) {
-        if let old = connection { drop(old) }
-        connection = new
-        lastHeard = Date()
-        new.stateUpdateHandler = { [weak self, weak new] state in
-            guard let self, let new else { return }
-            switch state {
-            case .ready:
-                if let hello = self.hello { self.transmit("H", hello) }
-            case .failed, .cancelled:
-                self.drop(new)
-            default:
-                break
-            }
+    /// Waits for a pairing first, so people who only use the cable are never
+    /// asked for access to the local network. Failures stay quiet, because the
+    /// cable works without this.
+    private func listenOnWiFi() {
+        guard running, wifiListener == nil, Pairing.exists else { return }
+        let parameters = Link.parameters()
+        parameters.serviceClass = .interactiveVideo
+        parameters.prohibitedInterfaceTypes = [.cellular]
+        guard let listener = try? NWListener(using: parameters, on: 7348) else { return retryWiFi() }
+        listener.service = NWListener.Service(type: "_wireddisplay._tcp") // how the PC finds this iPad
+        listener.newConnectionHandler = { [weak self] in self?.acceptWiFi($0) }
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard case .failed = state, let self, let listener else { return }
+            listener.cancel()
+            guard self.wifiListener === listener else { return }
+            self.wifiListener = nil
+            self.retryWiFi()
         }
-        new.start(queue: queue)
-        readHeader(new)
+        listener.start(queue: queue)
+        wifiListener = listener
     }
 
-    private func drop(_ old: NWConnection) {
-        guard connection === old else { return }
-        connection = nil
-        old.cancel()
+    private func retryWiFi() {
+        queue.asyncAfter(deadline: .now() + 3) { self.listenOnWiFi() }
+    }
+
+    private func accept(_ new: NWConnection) {
+        let peer = Peer(new)
+        use(peer)
+        open(peer) { [weak self] in
+            if let self, let hello = self.hello { self.transmit("H", hello, to: peer) }
+        }
+        readHeader(peer)
+    }
+
+    /// Makes this the one connection in use.
+    private func use(_ new: Peer) {
+        if let old = peer { drop(old) }
+        peer = new
+        lastHeard = Date()
+    }
+
+    private func open(_ peer: Peer, onReady: @escaping () -> Void) {
+        peer.connection.stateUpdateHandler = { [weak self, weak peer] state in
+            guard let self, let peer else { return }
+            switch state {
+            case .ready: onReady()
+            case .failed, .cancelled: self.drop(peer)
+            default: break
+            }
+        }
+        peer.connection.start(queue: queue)
+    }
+
+    private func drop(_ old: Peer) {
+        old.connection.stateUpdateHandler = nil
+        old.connection.cancel()
+        guard peer === old else { return }
+        peer = nil
         onClosed()
     }
 
-    private func readHeader(_ connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 5, maximumLength: 5) { [weak self] data, _, _, _ in
+    // MARK: Cable
+
+    private func readHeader(_ peer: Peer) {
+        peer.connection.receive(minimumIncompleteLength: 5, maximumLength: 5) { [weak self] data, _, _, _ in
             guard let self else { return }
-            guard let data, data.count == 5 else { return self.drop(connection) }
+            guard let data, data.count == 5 else { return self.drop(peer) }
             let header = [UInt8](data)
-            let length = header[0..<4].reduce(0) { $0 << 8 | Int($1) } - 1
-            guard (0...(64 << 20)).contains(length) else { return self.drop(connection) }
+            let length = Link.length(header) - 1
+            guard (0...Link.maxMessage).contains(length) else { return self.drop(peer) }
             self.lastHeard = Date()
             if length == 0 {
-                self.handle(header[4], Data())
-                return self.readHeader(connection)
+                self.handle(header[4], Data(), from: peer)
+                return self.readHeader(peer)
             }
-            connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] body, _, _, _ in
+            peer.connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] body, _, _, _ in
                 guard let self else { return }
-                guard let body, body.count == length else { return self.drop(connection) }
+                guard let body, body.count == length else { return self.drop(peer) }
                 self.lastHeard = Date()
-                self.handle(header[4], body)
-                self.readHeader(connection)
+                self.handle(header[4], body, from: peer)
+                self.readHeader(peer)
             }
         }
     }
 
-    private func handle(_ kind: UInt8, _ body: Data) {
+    private static func length(_ header: [UInt8]) -> Int {
+        header[0..<4].reduce(0) { $0 << 8 | Int($1) }
+    }
+
+    // MARK: Wi-Fi
+
+    /// Anyone on the network can connect, so a connection counts for nothing
+    /// until it sends something that only a paired PC could have encrypted.
+    private func acceptWiFi(_ new: NWConnection) {
+        guard strangers < 8 else { return new.cancel() }
+        strangers += 1
+        let peer = Peer(new)
+        queue.asyncAfter(deadline: .now() + 5) {
+            self.strangers -= 1
+            if self.peer !== peer { self.drop(peer) }
+        }
+        open(peer) {}
+        let size = Pairing.idSize + Pairing.nonceSize
+        new.receive(minimumIncompleteLength: size, maximumLength: size) { [weak self] data, _, _, _ in
+            guard let self else { return }
+            guard let data, data.count == size, let hello = self.hello,
+                  let key = Pairing.key(id: Data(data.prefix(Pairing.idSize))) else { return self.drop(peer) }
+            let mine = Pairing.randomBytes()
+            new.send(content: mine, completion: .contentProcessed { _ in })
+            peer.cipher = Cipher(key: key, salt: Data(data.suffix(Pairing.nonceSize)) + mine)
+            self.transmit("H", hello, to: peer)
+            self.readRecord(peer)
+        }
+    }
+
+    private func readRecord(_ peer: Peer) {
+        peer.connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] data, _, _, _ in
+            guard let self else { return }
+            guard let data, data.count == 4 else { return self.drop(peer) }
+            let length = Link.length([UInt8](data))
+            // A stranger doesn't get to make this app set aside much memory.
+            let limit = self.peer === peer ? Link.maxMessage : 64 << 10
+            guard (21...limit).contains(length) else { return self.drop(peer) }
+            peer.connection.receive(minimumIncompleteLength: length, maximumLength: length) { [weak self] body, _, _, _ in
+                guard let self else { return }
+                guard let body, body.count == length, let message = try? peer.cipher?.open(body),
+                      message.count >= 5 else { return self.drop(peer) }
+                if self.peer !== peer {
+                    // The cable is always the better link.
+                    if let current = self.peer, current.cipher == nil { return self.drop(peer) }
+                    self.use(peer)
+                }
+                self.lastHeard = Date()
+                self.handle(message[4], message.dropFirst(5), from: peer) // skip the inner length
+                self.readRecord(peer)
+            }
+        }
+    }
+
+    private func handle(_ kind: UInt8, _ body: Data, from peer: Peer) {
         switch Character(UnicodeScalar(kind)) {
         case "C": onConfig(body)
         case "V": onFrame(body)
         case "S": onStatus(String(decoding: body, as: UTF8.self))
-        case "P": transmit("P", Data())
-        default: break
+        case "P": transmit("P", Data(), to: peer)
+        case "K" where peer.cipher == nil && body.count == 32: // only the cable may pair
+            Pairing.save(body)
+            listenOnWiFi()
+        default: break // including the filler that measures the network
         }
     }
 }
