@@ -4,9 +4,9 @@ Thanks for helping. You don't need to write code: a report from an iPad or graph
 
 ## Report something
 
-- [Bug report](https://github.com/InfamousKun/wired-display/issues/new?template=bug_report.yml): include the log from **Show log**. Remove anything private first.
-- [Device report](https://github.com/InfamousKun/wired-display/issues/new?template=device_report.yml): say what worked and what didn't.
-- [Feature request](https://github.com/InfamousKun/wired-display/issues/new?template=feature_request.yml): describe the problem before the solution.
+- [Bug report](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=bug_report.yml): include the log from **Show log**. Remove anything private first.
+- [Device report](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=device_report.yml): say what worked and what didn't.
+- [Feature request](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=feature_request.yml): describe the problem before the solution.
 
 ## Build
 

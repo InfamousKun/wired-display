@@ -35,7 +35,7 @@ Trust your Apple ID in **Settings > General > VPN & Device Management**, then tu
 
 ### Windows doesn't offer this size on the new monitor
 
-Quit Wired Display and open it again, so that the driver reloads its list of sizes. If it still fails, attach the log to a [bug report](https://github.com/InfamousKun/wired-display/issues/new?template=bug_report.yml). It lists the sizes that Windows offered.
+Quit Wired Display and open it again, so that the driver reloads its list of sizes. If it still fails, attach the log to a [bug report](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=bug_report.yml). It lists the sizes that Windows offered.
 
 ### "Screen updates now" is far below 120
 
@@ -54,4 +54,4 @@ Open **Windows Settings > System > Display**, choose the iPad's monitor and rais
 
 ## Touch
 
-Touch acts on the wrong screen: open **Tablet PC Settings** in Windows and check which display is set up for touch. Then send a [bug report](https://github.com/InfamousKun/wired-display/issues/new?template=bug_report.yml) with your monitor layout.
+Touch acts on the wrong screen: open **Tablet PC Settings** in Windows and check which display is set up for touch. Then send a [bug report](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=bug_report.yml) with your monitor layout.

@@ -1,14 +1,14 @@
 ![Wired Display: your iPad as a real Windows monitor, over the cable](docs/images/banner.png)
 
-[![Build](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml/badge.svg)](https://github.com/InfamousKun/wired-display/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/InfamousKun/wired-display)](https://github.com/InfamousKun/wired-display/releases/latest)
+[![Build](https://github.com/InfamousKun/IPad-as-second-monitor/actions/workflows/build.yml/badge.svg)](https://github.com/InfamousKun/IPad-as-second-monitor/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/InfamousKun/IPad-as-second-monitor)](https://github.com/InfamousKun/IPad-as-second-monitor/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0b7a4b)](LICENSE)
 
 Wired Display turns an iPad into an extra Windows monitor over a USB cable. It is free, open source, and never sends your screen over Wi-Fi.
 
 **Created by [infamouskun](https://linktr.ee/infamouskun)**
 
-**[Download](https://github.com/InfamousKun/wired-display/releases/latest)** · [Install](#install) · [Troubleshooting](docs/troubleshooting.md) · [How it works](docs/how-it-works.md)
+**[Download](https://github.com/InfamousKun/IPad-as-second-monitor/releases/latest)** · [Install](#install) · [Troubleshooting](docs/troubleshooting.md) · [How it works](docs/how-it-works.md)
 
 ## Features
 
@@ -36,7 +36,7 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable. It i
 ### 1. PC
 
 1. Install [iTunes from Apple](https://www.apple.com/itunes/download/win64), not the Microsoft Store version.
-2. Download `WiredDisplay.exe` from the [latest release](https://github.com/InfamousKun/wired-display/releases/latest) and open it. Choose **Yes** when Windows asks for permission.
+2. Download `WiredDisplay.exe` from the [latest release](https://github.com/InfamousKun/IPad-as-second-monitor/releases/latest) and open it. Choose **Yes** when Windows asks for permission.
 3. Click **Set up this PC**. This downloads about 200 MB once.
 
 > [!NOTE]
@@ -46,7 +46,7 @@ Wired Display turns an iPad into an extra Windows monitor over a USB cable. It i
 
 The iPad app isn't on the App Store, so you install it over the cable with your own Apple ID.
 
-1. Download `WiredDisplay.ipa` from the [latest release](https://github.com/InfamousKun/wired-display/releases/latest).
+1. Download `WiredDisplay.ipa` from the [latest release](https://github.com/InfamousKun/IPad-as-second-monitor/releases/latest).
 2. Open it in [Sideloadly](https://sideloadly.io), enter your Apple ID and click **Start**.
 3. On the iPad, trust your Apple ID in **Settings > General > VPN & Device Management**.
 4. Turn on **Settings > Privacy & Security > Developer Mode** and let the iPad restart.
@@ -73,7 +73,7 @@ Plug in the cable, open Wired Display on both devices, and the iPad becomes a mo
 | AMD and Intel graphics | Not tested on real hardware yet |
 | Web version | Tested in a desktop browser only |
 
-Tried another setup? Please [report it](https://github.com/InfamousKun/wired-display/issues/new?template=device_report.yml), even if it just worked.
+Tried another setup? Please [report it](https://github.com/InfamousKun/IPad-as-second-monitor/issues/new?template=device_report.yml), even if it just worked.
 
 ## Limits
 
